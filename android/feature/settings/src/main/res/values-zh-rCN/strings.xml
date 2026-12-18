@@ -206,6 +206,8 @@
     <string name="settings_voice_provider_title">语音提供商</string>
     <string name="settings_voice_provider_place">在 %1$s 上</string>
     <string name="settings_voice_api_key_title">API 密钥</string>
+    <string name="settings_voice_gateway_title">实时语音网关</string>
+    <string name="settings_voice_gateway_placeholder">网关地址（wss://…）</string>
     <string name="settings_voice_provider_automatic_footer">%1$s 不可用时，通话会使用其他可用的提供商。</string>
     <string name="settings_voice_provider_choose_automatically">自动选择</string>
     <string name="settings_voice_provider_others_header">其他提供商</string>

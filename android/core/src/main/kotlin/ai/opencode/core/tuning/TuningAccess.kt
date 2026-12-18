@@ -6,6 +6,7 @@ import ai.opencode.core.sharing.SharedKey
 import ai.opencode.core.sharing.SharedKeys
 import ai.opencode.core.sharing.shared
 import android.content.pm.ApplicationInfo
+import android.os.Build
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 
@@ -18,7 +19,13 @@ object InternalBuild {
     val isEnabled: Boolean by lazy {
         isDebug || runCatching {
             val context = dependency(AppContext)
-            detect(isDebug = false, installingPackageName = context.packageManager.getInstallSourceInfo(context.packageName).installingPackageName)
+            val installer = if (Build.VERSION.SDK_INT >= 30) {
+                context.packageManager.getInstallSourceInfo(context.packageName).installingPackageName
+            } else {
+                @Suppress("DEPRECATION")
+                context.packageManager.getInstallerPackageName(context.packageName)
+            }
+            detect(isDebug = false, installingPackageName = installer)
         }.getOrDefault(false)
     }
 

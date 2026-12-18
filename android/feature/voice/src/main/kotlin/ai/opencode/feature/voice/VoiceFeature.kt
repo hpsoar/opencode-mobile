@@ -365,9 +365,12 @@ class VoiceFeature : Reducer<VoiceFeature.State, VoiceFeature.Action> {
          * a debug build can take one from the lab (debug builds only).
          */
         fun callAPIKey(engine: VoiceEngine): String? {
-            if (VoiceLabFlags.isEnabled || VoiceLabFlags.hasStandInServer) return "lab"
+            if (VoiceLabFlags.isEnabled) return "lab"
             VoiceLabFlags.labAPIKey?.let { return it }
-            return engine.apiKey(openAI = apiKey, xAI = xaiAPIKey)
+            val saved = engine.apiKey(openAI = apiKey, xAI = xaiAPIKey)
+            // A stand-in server takes any credential; a real gateway needs the saved key.
+            if (VoiceLabFlags.hasStandInServer && saved.isNullOrBlank()) return "lab"
+            return saved
         }
 
         val resolvedEngine: VoiceEngine get() = VoiceLabFlags.overrideEngine ?: voiceEngine

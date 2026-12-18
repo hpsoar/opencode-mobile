@@ -4,6 +4,7 @@ import ai.opencode.core.motion.Motion
 import ai.opencode.core.motion.MotionSpring
 import android.graphics.Bitmap
 import android.graphics.Picture
+import android.os.Build
 import android.view.View
 import androidx.compose.animation.core.Animatable
 import androidx.compose.runtime.Composable
@@ -52,12 +53,21 @@ internal class ComposerSendReset {
         val height = cardBounds.height.toInt()
         if (width <= 0 || height <= 0) return
         // A software canvas throws on RuntimeShader (the Working orb); a Picture renders on the GPU.
-        val picture = Picture()
-        val canvas = picture.beginRecording(width, height)
-        canvas.translate(-cardBounds.left, -cardBounds.top)
-        view.draw(canvas)
-        picture.endRecording()
-        outgoing = Bitmap.createBitmap(picture, width, height, Bitmap.Config.ARGB_8888)
+        outgoing = if (Build.VERSION.SDK_INT >= 28) {
+            val picture = Picture()
+            val canvas = picture.beginRecording(width, height)
+            canvas.translate(-cardBounds.left, -cardBounds.top)
+            view.draw(canvas)
+            picture.endRecording()
+            Bitmap.createBitmap(picture, width, height, Bitmap.Config.ARGB_8888)
+        } else {
+            // Bitmap(Picture) is API 28; below it the view draws straight onto the bitmap.
+            Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888).also { target ->
+                val canvas = android.graphics.Canvas(target)
+                canvas.translate(-cardBounds.left, -cardBounds.top)
+                view.draw(canvas)
+            }
+        }
         isResetting = true
     }
 

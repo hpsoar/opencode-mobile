@@ -72,6 +72,7 @@ class VoiceSettingsFeature : Reducer<VoiceSettingsFeature.State, VoiceSettingsFe
         val raiseToTalk: Boolean get() = shared(SharedKeys.raiseToTalk).value
         val openAIAPIKey: String? get() = shared(SharedKeys.openAIAPIKey).value
         val xaiAPIKey: String? get() = shared(SharedKeys.xaiAPIKey).value
+        val realtimeGatewayURL: String get() = shared(SharedKeys.realtimeGatewayURL).value
         val verifiedKeyFingerprint: String? get() = shared(SharedKeys.verifiedVoiceKeyFingerprint).value
 
         val activeProvider: VoiceProvider get() = voiceEngine.provider

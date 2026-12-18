@@ -12,6 +12,7 @@ import android.content.Intent
 import android.graphics.Bitmap
 import android.media.MediaMetadataRetriever
 import android.net.Uri
+import android.os.Build
 import android.provider.MediaStore
 import android.provider.OpenableColumns
 import androidx.compose.runtime.getValue
@@ -25,6 +26,7 @@ import java.io.ByteArrayOutputStream
 import java.io.File
 import java.util.Locale
 import java.util.UUID
+import kotlin.math.max
 
 /**
  * Where a composer file comes from. Every source ends as a private staged copy the upload streams
@@ -111,7 +113,20 @@ object ComposerMoviePoster {
         val retriever = MediaMetadataRetriever()
         return try {
             retriever.setDataSource(file.url.path)
-            val frame = retriever.getScaledFrameAtTime(0, MediaMetadataRetriever.OPTION_CLOSEST_SYNC, MAX_PIXELS, MAX_PIXELS) ?: return file
+            val frame = (if (Build.VERSION.SDK_INT >= 27) {
+                retriever.getScaledFrameAtTime(0, MediaMetadataRetriever.OPTION_CLOSEST_SYNC, MAX_PIXELS, MAX_PIXELS)
+            } else {
+                // getScaledFrameAtTime is API 27; below it the raw frame is scaled here.
+                @Suppress("DEPRECATION")
+                retriever.getFrameAtTime(0, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)?.let { raw ->
+                    val long = max(raw.width, raw.height)
+                    if (long <= MAX_PIXELS) raw else {
+                        val scale = MAX_PIXELS.toDouble() / long
+                        Bitmap.createScaledBitmap(raw, max(1, (raw.width * scale).toInt()), max(1, (raw.height * scale).toInt()), true)
+                            .also { scaled -> if (scaled !== raw) raw.recycle() }
+                    }
+                }
+            }) ?: return file
             val out = ByteArrayOutputStream()
             val encoded = frame.compress(Bitmap.CompressFormat.JPEG, QUALITY, out)
             frame.recycle()
@@ -173,7 +188,19 @@ object ComposerUriStaging {
             throw error
         }
         val declared = resolver.getType(source)?.takeIf { it != "application/octet-stream" }
-        val head = runCatching { destination.inputStream().use { it.readNBytes(4096) } }.getOrDefault(ByteArray(0))
+        // readNBytes is API 33; below it the same head is read by hand.
+        val head = runCatching {
+            destination.inputStream().use { stream ->
+                val buffer = ByteArray(4096)
+                var read = 0
+                while (read < buffer.size) {
+                    val count = stream.read(buffer, read, buffer.size - read)
+                    if (count < 0) break
+                    read += count
+                }
+                if (read == buffer.size) buffer else buffer.copyOf(read)
+            }
+        }.getOrDefault(ByteArray(0))
         return ComposerStagedFile(
             id = id,
             name = fileName,

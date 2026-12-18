@@ -31,6 +31,8 @@ import android.location.LocationListener
 import android.location.LocationManager
 import android.location.LocationRequest
 import android.net.Uri
+import android.os.Build
+import android.os.Looper
 import android.provider.Settings
 import androidx.annotation.StringRes
 import androidx.compose.animation.AnimatedVisibility
@@ -350,8 +352,13 @@ private object LiveLocation {
             }
         }
         val manager = context.getSystemService(LocationManager::class.java) ?: throw LocationClientError.Unavailable
-        // Location turned off for the whole phone.
-        if (!manager.isLocationEnabled) throw LocationClientError.Denied
+        // Location turned off for the whole phone (isLocationEnabled is API 28).
+        val locationOn = if (Build.VERSION.SDK_INT >= 28) {
+            manager.isLocationEnabled
+        } else {
+            manager.isProviderEnabled(LocationManager.GPS_PROVIDER) || manager.isProviderEnabled(LocationManager.NETWORK_PROVIDER)
+        }
+        if (!locationOn) throw LocationClientError.Denied
         val fix = bestFix(context, manager)
         var location = SharedLocation(
             latitude = fix.latitude,
@@ -377,7 +384,7 @@ private object LiveLocation {
         return location
     }
 
-    @Suppress("MissingPermission") // Checked in current().
+    @Suppress("MissingPermission", "DEPRECATION") // Checked in current().
     private fun updates(context: Context, manager: LocationManager) = callbackFlow {
         val providers = listOf(LocationManager.FUSED_PROVIDER, LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER)
             .filter { it in manager.allProviders && manager.isProviderEnabled(it) }
@@ -386,10 +393,17 @@ private object LiveLocation {
             return@callbackFlow
         }
         val listener = LocationListener { trySend(it) }
-        val request = LocationRequest.Builder(1_000L).setQuality(LocationRequest.QUALITY_HIGH_ACCURACY).build()
-        val executor: Executor = context.mainExecutor
-        for (provider in providers) {
-            runCatching { manager.requestLocationUpdates(provider, request, executor, listener) }
+        if (Build.VERSION.SDK_INT >= 31) {
+            val request = LocationRequest.Builder(1_000L).setQuality(LocationRequest.QUALITY_HIGH_ACCURACY).build()
+            val executor: Executor = context.mainExecutor
+            for (provider in providers) {
+                runCatching { manager.requestLocationUpdates(provider, request, executor, listener) }
+            }
+        } else {
+            // LocationRequest and the executor overload are API 31; below them the classic call.
+            for (provider in providers) {
+                runCatching { manager.requestLocationUpdates(provider, 1_000L, 1f, listener, Looper.getMainLooper()) }
+            }
         }
         awaitClose { manager.removeUpdates(listener) }
     }
@@ -417,8 +431,16 @@ private object LiveLocation {
         return best ?: throw LocationClientError.Unavailable
     }
 
+    @Suppress("DEPRECATION") // The list overload below API 33 blocks; it runs on the IO dispatcher.
     private suspend fun reverseGeocode(context: Context, fix: Location): Address? {
         if (!Geocoder.isPresent()) return null
+        if (Build.VERSION.SDK_INT < 33) {
+            return withTimeoutOrNull(geocodeTimeout) {
+                withContext(Dispatchers.IO) {
+                    runCatching { Geocoder(context).getFromLocation(fix.latitude, fix.longitude, 1) }.getOrNull()?.firstOrNull()
+                }
+            }
+        }
         return withTimeoutOrNull(geocodeTimeout) {
             suspendCancellableCoroutine { continuation ->
                 runCatching {

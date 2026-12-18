@@ -1,3 +1,7 @@
+// The renderer constructs RuntimeShader (API 33) inside runCatching and returns null
+// below it, so every later call in this file runs only on API 33+.
+@file:SuppressLint("NewApi")
+
 package ai.opencode.feature.voice
 
 import ai.opencode.core.motion.rememberReduceMotion

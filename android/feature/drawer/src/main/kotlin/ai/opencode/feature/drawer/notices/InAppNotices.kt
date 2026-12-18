@@ -4,6 +4,7 @@ import ai.opencode.core.dependencies.AppContext
 import ai.opencode.core.dependencies.DependencyKey
 import ai.opencode.core.dependencies.dependency
 import ai.opencode.feature.system.notifications.SessionPushNotifications
+import android.os.Build
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityManager
 import kotlinx.coroutines.Dispatchers
@@ -46,7 +47,11 @@ class AccessibilityAnnouncer(val announce: (text: String, urgent: Boolean) -> Un
                 val manager = context.getSystemService(AccessibilityManager::class.java)
                 if (manager == null || !manager.isEnabled) return@AccessibilityAnnouncer
                 @Suppress("DEPRECATION")
-                val event = AccessibilityEvent(AccessibilityEvent.TYPE_ANNOUNCEMENT).apply {
+                val event = if (Build.VERSION.SDK_INT >= 30) {
+                    AccessibilityEvent(AccessibilityEvent.TYPE_ANNOUNCEMENT)
+                } else {
+                    AccessibilityEvent.obtain(AccessibilityEvent.TYPE_ANNOUNCEMENT)
+                }.apply {
                     packageName = context.packageName
                     this.text.add(text)
                 }

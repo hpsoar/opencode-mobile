@@ -3,6 +3,7 @@ package ai.opencode.feature.drawer.motion
 import ai.opencode.core.ui.DrawerKeyboardSignals
 import ai.opencode.core.ui.LocalDrawerKeyboardSignals
 import android.graphics.Insets
+import android.os.Build
 import android.os.CancellationSignal
 import android.view.View
 import android.view.WindowInsets
@@ -464,6 +465,7 @@ class ImeFollower(private val view: View) : DrawerKeyboardHold.Follower {
 
     /** Shows [shownFraction] of the keys (0 down, 1 up). Asks for control on the first call. */
     override fun follow(shownFraction: Float) {
+        if (Build.VERSION.SDK_INT < 30) return onRefused()
         fraction = shownFraction
         pendingFinish = null
         controller?.let {
@@ -476,7 +478,7 @@ class ImeFollower(private val view: View) : DrawerKeyboardHold.Follower {
         requested = true
         val signal = CancellationSignal()
         cancellation = signal
-        insetsController.controlWindowInsetsAnimation(WindowInsets.Type.ime(), -1L, LinearInterpolator(), signal, listener)
+        insetsController.controlWindowInsetsAnimation(WindowInsets.Type.ime(), -1L, LinearInterpolator(), signal, listener ?: return onRefused())
     }
 
     /** The card rests: the keys stay up ([shown]) or go down, and the system has them again. */
@@ -515,6 +517,7 @@ class ImeFollower(private val view: View) : DrawerKeyboardHold.Follower {
     }
 
     private fun apply(controller: WindowInsetsAnimationController) {
+        if (Build.VERSION.SDK_INT < 30) return // The controller only exists on 30+.
         if (controller.isFinished || controller.isCancelled) return
         val hidden = controller.hiddenStateInsets.bottom
         val shown = controller.shownStateInsets.bottom
@@ -523,6 +526,7 @@ class ImeFollower(private val view: View) : DrawerKeyboardHold.Follower {
     }
 
     private fun end(controller: WindowInsetsAnimationController, shown: Boolean) {
+        if (Build.VERSION.SDK_INT < 30) return
         if (!controller.isFinished && !controller.isCancelled) {
             fraction = if (shown) 1f else 0f
             apply(controller)
@@ -539,28 +543,31 @@ class ImeFollower(private val view: View) : DrawerKeyboardHold.Follower {
         pendingFinish = null
     }
 
-    private val listener = object : WindowInsetsAnimationControlListener {
-        override fun onReady(controller: WindowInsetsAnimationController, types: Int) {
-            if (!requested) {
-                // Given back before it came: the system has the keys at once.
-                controller.finish(orphanShown)
-                return
+    private val listener: WindowInsetsAnimationControlListener? by lazy {
+        if (Build.VERSION.SDK_INT < 30) return@lazy null
+        object : WindowInsetsAnimationControlListener {
+            override fun onReady(controller: WindowInsetsAnimationController, types: Int) {
+                if (!requested) {
+                    // Given back before it came: the system has the keys at once.
+                    controller.finish(orphanShown)
+                    return
+                }
+                this@ImeFollower.controller = controller
+                val finish = pendingFinish
+                if (finish != null) end(controller, finish) else apply(controller)
             }
-            this@ImeFollower.controller = controller
-            val finish = pendingFinish
-            if (finish != null) end(controller, finish) else apply(controller)
-        }
 
-        override fun onFinished(controller: WindowInsetsAnimationController) {
-            if (this@ImeFollower.controller === controller) reset()
-            resyncInsets()
-        }
+            override fun onFinished(controller: WindowInsetsAnimationController) {
+                if (this@ImeFollower.controller === controller) reset()
+                resyncInsets()
+            }
 
-        override fun onCancelled(controller: WindowInsetsAnimationController?) {
-            val wasActive = requested
-            if (controller == null || this@ImeFollower.controller === controller || this@ImeFollower.controller == null) reset()
-            resyncInsets()
-            if (wasActive) onRefused()
+            override fun onCancelled(controller: WindowInsetsAnimationController?) {
+                val wasActive = requested
+                if (controller == null || this@ImeFollower.controller === controller || this@ImeFollower.controller == null) reset()
+                resyncInsets()
+                if (wasActive) onRefused()
+            }
         }
     }
 

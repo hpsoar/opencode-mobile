@@ -206,6 +206,8 @@
     <string name="settings_voice_provider_title">語音提供者</string>
     <string name="settings_voice_provider_place">在 %1$s 上</string>
     <string name="settings_voice_api_key_title">API 金鑰</string>
+    <string name="settings_voice_gateway_title">即時語音閘道</string>
+    <string name="settings_voice_gateway_placeholder">網關位址（wss://…）</string>
     <string name="settings_voice_provider_automatic_footer">%1$s 尚未就緒時，通話會改用可用的提供者。</string>
     <string name="settings_voice_provider_choose_automatically">自動選擇</string>
     <string name="settings_voice_provider_others_header">其他提供者</string>

@@ -18,6 +18,7 @@ class VoiceCallCoordinator(
     private var apiKey = ""
     private var realtime: RealtimeClient? = null
     private var config: RealtimeSessionConfig? = null
+    private val qwenResampler = GeminiPCMResampler()
     private var currentResponseID: String? = null
     private var cancelledResponseID: String? = null
     private var cancelledItemID: String? = null
@@ -128,7 +129,9 @@ class VoiceCallCoordinator(
     override suspend fun forwardCapture(chunk: ByteArray) {
         if (finished) return
         uplinkSendStarted()
-        try { connection?.send?.invoke(RealtimeCommand.AppendAudio(chunk)) }
+        // Qwen's wire takes 16 kHz input; the capture delivers 24 kHz.
+        val payload = if (config?.wire == RealtimeWire.qwen) qwenResampler.downsample24kTo16k(chunk) else chunk
+        try { connection?.send?.invoke(RealtimeCommand.AppendAudio(payload)) }
         catch (error: CancellationException) { throw error }
         catch (_: Exception) { /* Audio chunks are best effort, never per-frame logged. */ }
         finally { uplinkSendFinished() }

@@ -198,7 +198,7 @@ data class VoiceAppState(
             }.getOrNull()
             return ProblemReportDevice(
                 appVersion = info?.versionName ?: "?",
-                build = info?.longVersionCode?.toString() ?: "?",
+                build = info?.let { if (Build.VERSION.SDK_INT >= 28) it.longVersionCode else it.versionCode.toLong() }?.toString() ?: "?",
                 distribution = "?",
                 system = "Android ${Build.VERSION.RELEASE ?: "?"} (API ${Build.VERSION.SDK_INT})",
                 model = listOfNotNull(Build.MANUFACTURER, Build.MODEL).joinToString(" ").ifEmpty { "?" },

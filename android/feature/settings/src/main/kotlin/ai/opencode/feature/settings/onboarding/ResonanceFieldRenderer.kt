@@ -5,6 +5,7 @@ import ai.opencode.core.tuning.TunableSpring
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.RuntimeShader
+import android.os.Build
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.exp
@@ -415,6 +416,8 @@ internal class ResonanceFieldRenderer {
     }
 
     private fun drawFrame(canvas: Canvas, frame: ResonanceFieldFrame, ground: RuntimeShader, mark: RuntimeShader, width: Float, height: Float) {
+        // AGSL is API 33; below it none of the field draws.
+        if (Build.VERSION.SDK_INT < 33) return
         val c = frame.cells
         val k = frame.density
         val dark = frame.dark

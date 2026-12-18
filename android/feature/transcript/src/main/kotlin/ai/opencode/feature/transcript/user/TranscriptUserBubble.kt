@@ -28,8 +28,10 @@ import ai.opencode.server.model.SessionLink
 import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
+import android.os.Build
 import android.window.OnBackInvokedCallback
 import android.window.OnBackInvokedDispatcher
+import androidx.activity.compose.BackHandler
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.ui.layout.LayoutCoordinates
@@ -600,6 +602,10 @@ private class UserBubbleSelectionToolbar(private val platform: TextToolbar, priv
 private fun SelectionBackHandler(onBack: () -> Unit) {
     val activity = LocalContext.current.findActivity() ?: return
     val current by rememberUpdatedState(onBack)
+    if (Build.VERSION.SDK_INT < 33) {
+        BackHandler { current() }
+        return
+    }
     DisposableEffect(activity) {
         val callback = OnBackInvokedCallback { current() }
         // Above the app's own handlers (default priority), below a full-screen viewer (overlay).

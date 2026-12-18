@@ -73,9 +73,15 @@ internal fun ByteArray.base64Encoded(): String = Base64.getEncoder().encodeToStr
 /** Seconds since 1970 as an [Instant]. */
 internal fun instantOfEpochSeconds(seconds: Double): Instant = Instant.ofEpochMilli(Math.round(seconds * 1000))
 
+/** Which wire dialect a session speaks: OpenAI's GA shape or Qwen-Audio-Realtime's. */
+enum class RealtimeWire { openAI, qwen }
+
 data class RealtimeSessionConfig(
     val engine: VoiceEngine? = VoiceEngine.realtime,
     val model: String = defaultModel,
+    val wire: RealtimeWire = RealtimeWire.openAI,
+    /** The wire's voice name; OpenAI dialects take theirs from [voice]. */
+    val wireVoice: String = "longanqian",
     val voice: CallVoice = CallVoice.default,
     val instructions: String,
     val tools: List<RealtimeFunctionTool>,
@@ -140,6 +146,7 @@ data class RealtimeSessionConfig(
     )
 
     fun sessionPayload(includeAudioFormat: Boolean): RealtimeJSON {
+        if (wire == RealtimeWire.qwen) return qwenSessionPayload
         if (engine == VoiceEngine.grok) return grokSessionPayload
         val input = linkedMapOf(
             "transcription" to RealtimeJSONs.obj(
@@ -168,6 +175,25 @@ data class RealtimeSessionConfig(
             "audio" to RealtimeJSONs.obj("input" to RealtimeJSONs.obj(input), "output" to RealtimeJSONs.obj(output)),
         )
     }
+
+    /**
+     * Qwen-Audio-Realtime's session shape: `modalities` instead of a session
+     * type, a system voice, `server_vad` (its turn modes are no semantic VAD),
+     * and function tools nested under `function`. Audio formats are fixed on
+     * this wire: 16 kHz in, 24 kHz out, so no format block.
+     */
+    val qwenSessionPayload: RealtimeJSON
+        get() = RealtimeJSONs.obj(
+            "modalities" to RealtimeJSONs.array(listOf(RealtimeJSONs.string("audio"), RealtimeJSONs.string("text"))),
+            "voice" to RealtimeJSONs.string(wireVoice),
+            "instructions" to RealtimeJSONs.string(instructions),
+            "turn_detection" to RealtimeJSONs.obj(
+                "type" to RealtimeJSONs.string("server_vad"),
+                "threshold" to RealtimeJSONs.number(0.5),
+                "silence_duration_ms" to RealtimeJSONs.number(800),
+            ),
+            "tools" to RealtimeJSONs.array(tools.map(::qwenToolJSON)),
+        )
 
     /**
      * Grok Voice's documented shape: voice and turn detection at the top and no
@@ -200,6 +226,15 @@ data class RealtimeSessionConfig(
             "name" to RealtimeJSONs.string(tool.name),
             "description" to RealtimeJSONs.string(tool.description),
             "parameters" to tool.parameters,
+        )
+
+        private fun qwenToolJSON(tool: RealtimeFunctionTool): RealtimeJSON = RealtimeJSONs.obj(
+            "type" to RealtimeJSONs.string("function"),
+            "function" to RealtimeJSONs.obj(
+                "name" to RealtimeJSONs.string(tool.name),
+                "description" to RealtimeJSONs.string(tool.description),
+                "parameters" to tool.parameters,
+            ),
         )
     }
 }
@@ -325,12 +360,15 @@ sealed interface RealtimeServerEvent {
                     InputTranscript(envelope.itemID ?: "", envelope.transcript ?: "", final = true)
                 "conversation.item.input_audio_transcription.delta" ->
                     InputTranscript(envelope.itemID ?: "", envelope.delta ?: "", final = false)
-                "response.output_audio.delta" -> {
+                // Qwen names these `response.audio.*`; OpenAI's GA shape `response.output_audio.*`.
+                "response.output_audio.delta", "response.audio.delta" -> {
                     val pcm = envelope.delta?.let(::decodeBase64OrNull) ?: return Ignored
                     OutputAudio(envelope.responseID, envelope.itemID, pcm)
                 }
-                "response.output_audio_transcript.delta" -> OutputTranscriptDelta(envelope.itemID, envelope.delta ?: "")
-                "response.output_audio_transcript.done" -> OutputTranscriptDone(envelope.itemID, envelope.transcript ?: "")
+                "response.output_audio_transcript.delta", "response.audio_transcript.delta" ->
+                    OutputTranscriptDelta(envelope.itemID, envelope.delta ?: "")
+                "response.output_audio_transcript.done", "response.audio_transcript.done" ->
+                    OutputTranscriptDone(envelope.itemID, envelope.transcript ?: "")
                 "response.function_call_arguments.done" -> {
                     val arguments = envelope.arguments?.let {
                         try { VoiceWireJson.parseToJsonElement(it) } catch (_: Exception) { null }

@@ -22,6 +22,7 @@ data class VoiceRoutePreferences(
 ) {
     fun route(server: OpenCodeServer): VoiceRoute {
         val hasOpenAIKey = !(openAIKey.value ?: "").trim().isEmpty()
+        val selectedEngine = VoiceLabDemo.overrideEngine ?: engine.value
         val (broker, _) = VoiceBroker.resolve(
             choice = voiceServer.value,
             provider = provider.value,
@@ -30,10 +31,10 @@ data class VoiceRoutePreferences(
             answers = voiceModels.value,
             support = support.value,
             hasOpenAIKey = hasOpenAIKey,
-            engine = engine.value,
+            engine = selectedEngine,
         )
         return broker.route(
-            engine = engine.value,
+            engine = selectedEngine,
             support = broker.support(support.value),
             hasOpenAIKey = hasOpenAIKey,
             hasXAIKey = !(xaiKey.value ?: "").trim().isEmpty(),

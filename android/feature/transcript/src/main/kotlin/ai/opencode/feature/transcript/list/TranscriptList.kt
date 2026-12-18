@@ -40,6 +40,7 @@ import ai.opencode.feature.transcript.rows.DisclosureMotion
 import ai.opencode.feature.transcript.rows.LocalRowHeightMotion
 import ai.opencode.feature.transcript.rows.NewMessagesDivider
 import ai.opencode.feature.transcript.rows.RowHeightMotion
+import androidx.activity.compose.BackHandler
 import ai.opencode.feature.transcript.selection.LocalTranscriptReplySelection
 import ai.opencode.feature.transcript.selection.TranscriptReplySelection
 import ai.opencode.feature.transcript.selection.TranscriptReplySelectionMenu
@@ -51,6 +52,7 @@ import ai.opencode.feature.transcript.user.TranscriptUserMessage
 import ai.opencode.feature.transcript.user.UserMessageRun
 import ai.opencode.feature.transcript.user.findActivity
 import ai.opencode.feature.transcript.user.userRunJoin
+import android.os.Build
 import android.os.SystemClock
 import android.view.accessibility.AccessibilityManager
 import android.window.OnBackInvokedCallback
@@ -171,6 +173,10 @@ private class TranscriptListPosition(val state: LazyListState, anchor: Pair<Stri
 private fun ReplySelectionBackHandler(selection: TranscriptReplySelection) {
     if (!selection.isSelected || WindowInsets.isImeVisible) return
     val activity = LocalContext.current.findActivity() ?: return
+    if (Build.VERSION.SDK_INT < 33) {
+        BackHandler { selection.clear(byReader = true) }
+        return
+    }
     DisposableEffect(activity, selection) {
         val callback = OnBackInvokedCallback { selection.clear(byReader = true) }
         // At the app's own priority, registered as the selection begins: what opens over it later

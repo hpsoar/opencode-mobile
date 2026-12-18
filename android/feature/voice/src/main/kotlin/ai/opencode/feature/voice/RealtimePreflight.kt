@@ -14,10 +14,13 @@ class RealtimePreflightClient(
     val verify: suspend (apiKey: String, model: String) -> Unit,
 ) {
     companion object Key : DependencyKey<RealtimePreflightClient> {
-        override val liveValue: RealtimePreflightClient by lazy {
-            // The lab's scripted call and stand-in servers need no real key (debug builds only).
-            if (VoiceLabFlags.isEnabled || VoiceLabFlags.hasStandInServer) VoiceLabFlags.preflight else network
-        }
+        override val liveValue: RealtimePreflightClient = RealtimePreflightClient(verify = { apiKey, model ->
+            // Check on each call: a gateway address saved after the client was first
+            // used must switch verification off too. The lab's scripted call and
+            // stand-in servers need no real OpenAI key.
+            if (VoiceLabFlags.isEnabled || VoiceLabFlags.hasStandInServer) Unit
+            else network.verify(apiKey, model)
+        })
 
         override val testValue: RealtimePreflightClient = RealtimePreflightClient(verify = { _, _ -> })
 

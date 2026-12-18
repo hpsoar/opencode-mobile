@@ -3,8 +3,11 @@ package ai.opencode.feature.system.share
 import android.content.ContentResolver
 import android.content.res.AssetFileDescriptor
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.ImageDecoder
 import android.net.Uri
+import android.os.Build
+import androidx.annotation.RequiresApi
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.IOException
@@ -27,14 +30,15 @@ object SharedImageEncoder {
 
     fun jpeg(data: ByteArray): ByteArray? {
         if (data.size > MAX_SOURCE_BYTES) return null
-        return encode(thumbnail(ImageDecoder.createSource(ByteBuffer.wrap(data)), MAX_PIXEL_SIZE))
+        // ImageDecoder is API 28; below it BitmapFactory samples (no RAW developing, no EXIF rotation).
+        return encode(if (Build.VERSION.SDK_INT < 28) sampled(data, MAX_PIXEL_SIZE) else thumbnail(ImageDecoder.createSource(ByteBuffer.wrap(data)), MAX_PIXEL_SIZE))
     }
 
     /** Decodes straight from the file so a large original is never held in memory as a whole. */
     fun jpeg(file: File): ByteArray? {
         val size = runCatching { file.length() }.getOrDefault(Long.MAX_VALUE)
         if (!file.isFile || size > MAX_SOURCE_FILE_BYTES) return null
-        return encode(thumbnail(ImageDecoder.createSource(file), MAX_PIXEL_SIZE, size))
+        return encode(if (Build.VERSION.SDK_INT < 28) sampled(file, MAX_PIXEL_SIZE) else thumbnail(ImageDecoder.createSource(file), MAX_PIXEL_SIZE, size))
     }
 
     /**
@@ -47,7 +51,7 @@ object SharedImageEncoder {
         }.getOrNull() ?: return null
         if (length != AssetFileDescriptor.UNKNOWN_LENGTH) {
             if (length > MAX_SOURCE_FILE_BYTES) return null
-            return encode(thumbnail(ImageDecoder.createSource(contentResolver, uri), MAX_PIXEL_SIZE, length))
+            return encode(if (Build.VERSION.SDK_INT < 28) sampled(contentResolver, uri, MAX_PIXEL_SIZE) else thumbnail(ImageDecoder.createSource(contentResolver, uri), MAX_PIXEL_SIZE, length))
         }
         val bytes = runCatching {
             contentResolver.openInputStream(uri)?.use { input ->
@@ -68,8 +72,10 @@ object SharedImageEncoder {
     }
 
     fun thumbnail(data: ByteArray, maxPixelSize: Int): Bitmap? =
-        thumbnail(ImageDecoder.createSource(ByteBuffer.wrap(data)), maxPixelSize)
+        if (Build.VERSION.SDK_INT < 28) sampled(data, maxPixelSize)
+        else thumbnail(ImageDecoder.createSource(ByteBuffer.wrap(data)), maxPixelSize)
 
+    @RequiresApi(28)
     private fun thumbnail(source: ImageDecoder.Source, maxPixelSize: Int, sourceBytes: Long = 0): Bitmap? = try {
         ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
             // ImageDecoder reports every RAW format it develops as DNG.
@@ -92,6 +98,33 @@ object SharedImageEncoder {
         null
     } catch (_: OutOfMemoryError) {
         null
+    }
+
+    /** Below API 28: power-of-two sampling, no RAW developing and no EXIF rotation. */
+    private fun sampled(data: ByteArray, maxPixelSize: Int): Bitmap? = runCatching {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(data, 0, data.size, bounds)
+        BitmapFactory.decodeByteArray(data, 0, data.size, sampleOptions(bounds, maxPixelSize))
+    }.getOrNull()
+
+    private fun sampled(file: File, maxPixelSize: Int): Bitmap? = runCatching {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeFile(file.path, bounds)
+        BitmapFactory.decodeFile(file.path, sampleOptions(bounds, maxPixelSize))
+    }.getOrNull()
+
+    private fun sampled(contentResolver: ContentResolver, uri: Uri, maxPixelSize: Int): Bitmap? = runCatching {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
+        contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, sampleOptions(bounds, maxPixelSize)) }
+    }.getOrNull()
+
+    private fun sampleOptions(bounds: BitmapFactory.Options, maxPixelSize: Int): BitmapFactory.Options {
+        val options = BitmapFactory.Options()
+        var sample = 1
+        while (maxOf(bounds.outWidth, bounds.outHeight) / (sample * 2) >= maxPixelSize) sample *= 2
+        options.inSampleSize = sample
+        return options
     }
 
     private fun encode(bitmap: Bitmap?): ByteArray? {

@@ -14,6 +14,7 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.drawable.Icon
 import android.net.Uri
+import android.os.Build
 import android.service.quicksettings.Tile
 import android.service.quicksettings.TileService
 import androidx.core.service.quicksettings.PendingIntentActivityWrapper
@@ -61,7 +62,8 @@ abstract class OpenCodeTileService : TileService() {
         val tile = qsTile ?: return
         val value = SessionControlValue(null, getString(R.string.system_last_viewed_session), null)
         tile.label = label(value)
-        tile.subtitle = subtitle(value)
+        // The tile's subtitle is API 29.
+        if (Build.VERSION.SDK_INT >= 29) tile.subtitle = subtitle(value)
         tile.icon = Icon.createWithResource(this, symbol.drawable)
         tile.state = Tile.STATE_INACTIVE
         tile.updateTile()

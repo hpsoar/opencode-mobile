@@ -17,6 +17,7 @@ import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RectF
 import android.graphics.Typeface
+import android.os.Build
 import kotlinx.coroutines.CancellableContinuation
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -540,7 +541,12 @@ object LinkPreviewFixtures {
         val text = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.WHITE
             textSize = 48f
-            typeface = Typeface.create(Typeface.DEFAULT, 600, false)
+            typeface = if (Build.VERSION.SDK_INT >= 28) {
+                Typeface.create(Typeface.DEFAULT, 600, false)
+            } else {
+                @Suppress("DEPRECATION")
+                Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+            }
         }
         canvas.drawText("Resilient uploads", 60f, 48f - text.ascent(), text)
         ByteArrayOutputStream().also { bitmap.compress(Bitmap.CompressFormat.JPEG, 80, it) }.toByteArray()

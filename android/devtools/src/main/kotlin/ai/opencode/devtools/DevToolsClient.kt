@@ -122,7 +122,9 @@ class DevToolsClient(
                     val info = runCatching { context.packageManager.getPackageInfo(context.packageName, 0) }.getOrNull()
                     ProblemReportDevice(
                         appVersion = info?.versionName ?: "?",
-                        build = info?.longVersionCode?.toString() ?: "?",
+                        build = info?.let {
+                            if (Build.VERSION.SDK_INT >= 28) it.longVersionCode else it.versionCode.toLong()
+                        }?.toString() ?: "?",
                         distribution = when {
                             InternalBuild.isDebug -> "Debug"
                             InternalBuild.isEnabled -> "Internal"

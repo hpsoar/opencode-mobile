@@ -19,6 +19,7 @@ import android.media.AudioPlaybackConfiguration
 import android.media.AudioRecord
 import android.media.AudioRecordingConfiguration
 import android.media.MediaRecorder
+import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -802,9 +803,11 @@ private object LiveDictationAudioEvents {
                 playing = now
             }
         }, main)
-        // A call taking the audio.
-        audioManager.addOnModeChangedListener(Executor(main::post)) { mode ->
-            if (isCallMode(mode)) handler(DictationAudioEvent.InterruptionBegan)
+        // A call taking the audio. Registering is API 31; below it a call is heard as silence instead.
+        if (Build.VERSION.SDK_INT >= 31) {
+            audioManager.addOnModeChangedListener(Executor(main::post)) { mode ->
+                if (isCallMode(mode)) handler(DictationAudioEvent.InterruptionBegan)
+            }
         }
         // Devices coming and going.
         audioManager.registerAudioDeviceCallback(object : AudioDeviceCallback() {
@@ -896,14 +899,20 @@ object LiveCapture {
             if (previous != null && id != previous) onEvent(DictationCaptureEvent.Interrupted)
         }
         record.addOnRoutingChangedListener(routing, main)
-        val modes = AudioManager.OnModeChangedListener { mode ->
-            if (LiveDictationAudioEvents.isCallMode(mode)) onEvent(DictationCaptureEvent.Interrupted)
+        // The mode listener is API 31; below it a call doesn't end the recording here.
+        var modes: AudioManager.OnModeChangedListener? = null
+        if (Build.VERSION.SDK_INT >= 31) {
+            val modeListener = AudioManager.OnModeChangedListener { mode ->
+                if (LiveDictationAudioEvents.isCallMode(mode)) onEvent(DictationCaptureEvent.Interrupted)
+            }
+            modes = modeListener
+            audioManager.addOnModeChangedListener(Executor(main::post), modeListener)
         }
-        audioManager.addOnModeChangedListener(Executor(main::post), modes)
         val recordings = object : AudioManager.AudioRecordingCallback() {
             override fun onRecordingConfigChanged(configs: MutableList<AudioRecordingConfiguration>) {
                 val mine = configs.firstOrNull { it.clientAudioSessionId == record.audioSessionId } ?: return
-                if (mine.isClientSilenced) onEvent(DictationCaptureEvent.Interrupted)
+                // isClientSilenced is API 29; below it an interrupted recording simply stops delivering.
+                if (Build.VERSION.SDK_INT >= 29 && mine.isClientSilenced) onEvent(DictationCaptureEvent.Interrupted)
             }
         }
         audioManager.registerAudioRecordingCallback(recordings, main)
@@ -916,7 +925,7 @@ object LiveCapture {
             },
             removeObservers = {
                 record.removeOnRoutingChangedListener(routing)
-                audioManager.removeOnModeChangedListener(modes)
+                if (Build.VERSION.SDK_INT >= 31) modes?.let { audioManager.removeOnModeChangedListener(it) }
                 audioManager.unregisterAudioRecordingCallback(recordings)
             },
         )

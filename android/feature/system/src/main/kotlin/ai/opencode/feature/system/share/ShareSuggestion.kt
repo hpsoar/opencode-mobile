@@ -8,6 +8,7 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Typeface
+import android.os.Build
 import androidx.core.content.pm.ShortcutManagerCompat
 import androidx.core.graphics.drawable.IconCompat
 
@@ -61,7 +62,11 @@ object ShareSuggestion {
         val paint = Paint(Paint.ANTI_ALIAS_FLAG)
         paint.color = Color.WHITE
         paint.textAlign = Paint.Align.CENTER
-        paint.typeface = Typeface.create(Typeface.DEFAULT, 600, false)
+        paint.typeface = if (Build.VERSION.SDK_INT >= 28) {
+            Typeface.create(Typeface.DEFAULT, 600, false)
+        } else {
+            Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+        }
         paint.textSize = side * ADAPTIVE_ICON_VISIBLE * 0.4f
         val baseline = side / 2f - (paint.ascent() + paint.descent()) / 2f
         canvas.drawText(initials(title), side / 2f, baseline, paint)

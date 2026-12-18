@@ -9,6 +9,7 @@ import ai.opencode.server.model.AgentFileReference
 import ai.opencode.server.retry.NetworkPathMonitor
 import android.graphics.Bitmap
 import android.media.MediaMetadataRetriever
+import android.os.Build
 import android.util.LruCache
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -85,7 +86,11 @@ class MediaPosterClient(
                 val duration = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull()
                 val frame = if (video) {
                     val at = ((duration ?: 0L) / 3).coerceAtMost(2_000L) * 1000
-                    retriever.getScaledFrameAtTime(at, MediaMetadataRetriever.OPTION_CLOSEST_SYNC, FRAME_SIDE, FRAME_SIDE)
+                    if (Build.VERSION.SDK_INT >= 27) {
+                        retriever.getScaledFrameAtTime(at, MediaMetadataRetriever.OPTION_CLOSEST_SYNC, FRAME_SIDE, FRAME_SIDE)
+                    } else {
+                        retriever.getFrameAtTime(at, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+                    }
                 } else null
                 MediaPoster(frame, duration)
             } catch (error: Exception) {

@@ -18,6 +18,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.os.Build
 import android.os.Bundle
 import android.os.Process
 import androidx.core.content.ContextCompat
@@ -59,7 +60,7 @@ class OpenCodeApplication : Application(), Configuration.Provider {
     override fun onCreate() {
         super.onCreate()
         // A WebView renderer can run this class in its isolated process, which has no storage.
-        if (Process.isIsolated()) return
+        if (Build.VERSION.SDK_INT >= 28 && Process.isIsolated()) return
         if (UserManagerCompat.isUserUnlocked(this)) {
             startUp()
             return

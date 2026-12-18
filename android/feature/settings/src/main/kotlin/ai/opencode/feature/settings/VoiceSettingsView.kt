@@ -98,6 +98,7 @@ internal fun rememberVoiceSharedRevision(): Any {
         remember { shared(SharedKeys.raiseToTalk).flow }.collectAsState().value,
         remember { shared(SharedKeys.openAIAPIKey).flow }.collectAsState().value,
         remember { shared(SharedKeys.xaiAPIKey).flow }.collectAsState().value,
+        remember { shared(SharedKeys.realtimeGatewayURL).flow }.collectAsState().value,
         remember { shared(SharedKeys.verifiedVoiceKeyFingerprint).flow }.collectAsState().value,
         remember { shared(VoiceSharedKeys.serverVoiceProvider).flow }.collectAsState().value,
         remember { shared(VoiceSharedKeys.serverVoiceSupportByServer).flow }.collectAsState().value,
@@ -200,6 +201,10 @@ fun VoiceSettingsView(store: SettingsStore) {
                         },
                         accessibilityLabel = stringResource(R.string.settings_voice_model_description),
                     )
+                }
+                if (state.activeProvider == VoiceProvider.openAI) {
+                    if (divider()) SettingsDivider()
+                    VoiceGatewayRow(state, settings)
                 }
                 if (!state.showsProviderRow) {
                     if (divider()) SettingsDivider()

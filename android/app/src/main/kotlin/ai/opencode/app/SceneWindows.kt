@@ -23,6 +23,7 @@ import android.app.Activity
 import android.app.ActivityManager
 import android.content.Context
 import android.content.Intent
+import android.os.Build
 import android.os.Bundle
 import androidx.lifecycle.ViewModel
 import java.lang.ref.WeakReference
@@ -197,7 +198,9 @@ object SceneWindows {
     internal fun bringToFront(window: RootStore, from: Context) {
         val taskID = window.taskID ?: return
         val manager = from.getSystemService(ActivityManager::class.java) ?: return
-        manager.appTasks.firstOrNull { runCatching { it.taskInfo?.taskId }.getOrNull() == taskID }?.moveToFront()
+        manager.appTasks.firstOrNull {
+            Build.VERSION.SDK_INT >= 29 && runCatching { it.taskInfo?.taskId }.getOrNull() == taskID
+        }?.moveToFront()
     }
 
     internal val all: List<RootStore> get() = windows

@@ -5,8 +5,11 @@ import ai.opencode.core.dependencies.DependencyKey
 import ai.opencode.core.dependencies.dependency
 import android.app.LocaleConfig
 import android.app.LocaleManager
+import android.content.Context
 import android.icu.util.ULocale
+import android.os.Build
 import android.os.LocaleList
+import androidx.annotation.RequiresApi
 import java.text.Normalizer
 import java.util.Locale
 
@@ -27,8 +30,23 @@ class AppLanguageClient(
     companion object Key : DependencyKey<AppLanguageClient> {
         override val liveValue: AppLanguageClient by lazy {
             val context = dependency(AppContext)
+            if (Build.VERSION.SDK_INT < 33) {
+                // Per-app locales are API 33; below them the app follows the system language.
+                AppLanguageClient(
+                    supported = { emptyList() },
+                    current = { null },
+                    systemLocales = { systemLanguages() },
+                    set = { _ -> },
+                )
+            } else {
+                on33(context)
+            }
+        }
+
+        @RequiresApi(33)
+        private fun on33(context: Context): AppLanguageClient {
             val manager = context.getSystemService(LocaleManager::class.java)
-            AppLanguageClient(
+            return AppLanguageClient(
                 supported = {
                     val locales = LocaleConfig(context).supportedLocales
                     val list = mutableListOf<Locale>()
@@ -53,6 +71,15 @@ class AppLanguageClient(
                 },
             )
         }
+
+        private fun systemLanguages(): List<Locale> {
+            val locales = LocaleList.getDefault()
+            val list = mutableListOf<Locale>()
+            for (index in 0 until locales.size()) list.add(locales.get(index))
+            if (list.isEmpty()) list.add(Locale.getDefault())
+            return list
+        }
+
         override val testValue: AppLanguageClient = AppLanguageClient()
     }
 }

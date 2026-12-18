@@ -1,5 +1,6 @@
 package ai.opencode.feature.session.agentactivity
 
+import android.os.Build
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.nativeCanvas
@@ -196,12 +197,14 @@ object AgentActivityOrb {
      */
     fun DrawScope.drawOrb(field: GyroField?, cells: List<GyroCell> = GyroCell.seven, dark: Boolean) {
         field ?: return
+        if (Build.VERSION.SDK_INT < 33) return
+        val shader = AgentActivityShaders.orbShader ?: return
+        val paint = AgentActivityShaders.orbPaint ?: return
         val box = min(size.width, size.height)
         val sizeDp = box / density
         val m = margin(sizeDp) * density
         val side = box + 2 * m
         val packed = pack(field, cells, area = side, size = sizeDp, density = density, dark = dark, out = scratch)
-        val shader = AgentActivityShaders.orbShader
         shader.setFloatUniform("header0", packed.header0)
         shader.setFloatUniform("header1", packed.header1)
         shader.setFloatUniform("glowRGB", packed.glowRGB)
@@ -211,7 +214,7 @@ object AgentActivityOrb {
         shader.setFloatUniform("accentCore", packed.accentCore)
         shader.setFloatUniform("cells", packed.cells)
         translate((size.width - box) / 2 - m, (size.height - box) / 2 - m) {
-            drawIntoCanvas { it.nativeCanvas.drawRect(0f, 0f, side, side, AgentActivityShaders.orbPaint) }
+            drawIntoCanvas { it.nativeCanvas.drawRect(0f, 0f, side, side, paint) }
         }
     }
 }

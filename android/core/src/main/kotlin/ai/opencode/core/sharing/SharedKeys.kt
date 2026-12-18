@@ -80,6 +80,9 @@ object SharedKeys {
     /** Your own xAI key for Grok Voice calls; never sent to the OpenCode server. */
     val xaiAPIKey = SharedKey.keychain<String?>("xai-api-key", null)
 
+    /** Your realtime voice gateway (`wss://…`); blank follows the shipped address. */
+    val realtimeGatewayURL = SharedKey.appStorage("realtime-gateway-url", "")
+
     /** The random key that owns this phone's uploaded voice calls; whoever has it can view them. Made on first upload. */
     val developerModeOwner = SharedKey.keychain<String?>("voice-call-upload-owner", null)
 

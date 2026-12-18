@@ -59,6 +59,8 @@ class AppActionActivity : Activity() {
             val certificate = assistants[launchedFromPackage ?: return false] ?: return false
             if (launchedFromUid == Process.INVALID_UID) return false
             if (packages.getPackagesForUid(launchedFromUid)?.contains(launchedFromPackage) != true) return false
+            // hasSigningCertificate is API 28; below it the launch never counts as verified.
+            if (Build.VERSION.SDK_INT < 28) return false
             return packages.hasSigningCertificate(launchedFromUid, certificate, PackageManager.CERT_INPUT_SHA256)
         }
     }

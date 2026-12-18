@@ -1,6 +1,8 @@
 package ai.opencode.feature.voice
 
 import ai.opencode.core.dependencies.*
+import ai.opencode.core.sharing.SharedKeys
+import ai.opencode.core.sharing.shared
 import kotlinx.coroutines.*
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.*
@@ -72,6 +74,7 @@ class RealtimeSocket(private val apiKey: String, private val config: RealtimeSes
             targetURL = transport.url; bearerToken = transport.token
         } else {
             val lab = VoiceLabEnvironment.string("OPENCODE_LAB_REALTIME_URL")
+                ?: shared(SharedKeys.realtimeGatewayURL).value.ifBlank { null }
             targetURL = if (lab != null) {
                 voiceSocketRequest(lab).url.newBuilder().query(null).addQueryParameter("model", config.model).build().toString()
             } else config.webSocketURL ?: throw RealtimeClientError.InvalidURL

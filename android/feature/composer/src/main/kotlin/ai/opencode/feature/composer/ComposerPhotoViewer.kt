@@ -31,6 +31,7 @@ import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.RectF
 import android.graphics.Typeface
+import android.os.Build
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
@@ -145,7 +146,12 @@ object ComposerPhotoViewer {
         val text = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = android.graphics.Color.WHITE
             textSize = 11f * density * fontScale
-            typeface = Typeface.create(Typeface.DEFAULT, 600, false)
+            typeface = if (Build.VERSION.SDK_INT >= 28) {
+                Typeface.create(Typeface.DEFAULT, 600, false)
+            } else {
+                @Suppress("DEPRECATION")
+                Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+            }
             fontFeatureSettings = "tnum"
         }
         val inset = PlusMenuTunables.VIDEO_BADGE_INSET * density

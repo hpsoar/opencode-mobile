@@ -17,6 +17,8 @@ import android.app.appsearch.RemoveByDocumentIdRequest
 import android.app.appsearch.SearchSpec
 import android.app.appsearch.SetSchemaRequest
 import android.content.Context
+import android.os.Build
+import androidx.annotation.RequiresApi
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -50,6 +52,8 @@ internal object SystemSearchIndex {
 
     /** Indexes what changed and removes what left the list (a deletion, or a session that aged out of it). */
     suspend fun index(context: Context, server: SessionDirectory.Server, previous: SessionDirectory.Server?) = lock.withLock {
+        // AppSearch platform storage is API 31; below it launchers search the quick actions instead.
+        if (Build.VERSION.SDK_INT < 31) return@withLock
         val current = server.sessions.mapTo(HashSet()) { it.id }
         val removed = previous?.sessions.orEmpty().map { it.id }.filter { it !in current }
         val unchanged = previous?.sessions.orEmpty().toSet()
@@ -72,6 +76,7 @@ internal object SystemSearchIndex {
 
     /** Removes a forgotten server's sessions. */
     suspend fun remove(context: Context, serverKey: String) = lock.withLock {
+        if (Build.VERSION.SDK_INT < 31) return@withLock
         val session = session(context) ?: return@withLock
         val spec = SearchSpec.Builder().addFilterNamespaces(serverKey).build()
         val result = suspendCancellableCoroutine { continuation ->
@@ -88,6 +93,7 @@ internal object SystemSearchIndex {
         "${SystemAction.URL_SCHEME}://session/${encode(sessionID)}?server=${encode(serverKey)}"
 
     /** Titles and project names only. */
+    @RequiresApi(31)
     internal fun document(session: SessionDirectory.Session, serverKey: String): GenericDocument {
         val url = url(serverKey, session.id)
         val open = GenericDocument.Builder<GenericDocument.Builder<*>>(serverKey, "${identifier(serverKey, session.id)}#open", POTENTIAL_ACTION)
@@ -103,6 +109,7 @@ internal object SystemSearchIndex {
     }
 
     private suspend fun session(context: Context): AppSearchSession? {
+        if (Build.VERSION.SDK_INT < 31) return null
         session?.let { return it }
         val manager = context.getSystemService(AppSearchManager::class.java) ?: return null
         val created = suspendCancellableCoroutine { continuation ->
@@ -114,6 +121,7 @@ internal object SystemSearchIndex {
             AppLog.app.debug { "System search unavailable code=${created.resultCode}" }
             return null
         }
+        val schemaRequest = schemaRequest ?: return null
         val schema = suspendCancellableCoroutine { continuation ->
             opened.setSchema(schemaRequest, executor, executor) { result -> continuation.resume(result) }
         }
@@ -126,7 +134,8 @@ internal object SystemSearchIndex {
         return opened
     }
 
-    private val schemaRequest: SetSchemaRequest by lazy {
+    private val schemaRequest: SetSchemaRequest? by lazy {
+        if (Build.VERSION.SDK_INT < 31) return@lazy null
         fun string(name: String, indexed: Boolean, repeated: Boolean = false) =
             AppSearchSchema.StringPropertyConfig.Builder(name)
                 .setCardinality(if (repeated) AppSearchSchema.PropertyConfig.CARDINALITY_REPEATED else AppSearchSchema.PropertyConfig.CARDINALITY_OPTIONAL)
@@ -163,6 +172,7 @@ internal object SystemSearchIndex {
     }
 
     private suspend fun batch(what: String, call: (BatchResultCallback<String, Void>) -> Unit) {
+        if (Build.VERSION.SDK_INT < 31) return
         val failures = suspendCancellableCoroutine { continuation ->
             call(object : BatchResultCallback<String, Void> {
                 override fun onResult(result: AppSearchBatchResult<String, Void>) {
@@ -177,5 +187,6 @@ internal object SystemSearchIndex {
         if (failures != 0) AppLog.app.debug { "System search $what failed count=$failures" }
     }
 
-    private fun encode(value: String): String = URLEncoder.encode(value, Charsets.UTF_8).replace("+", "%20")
+    @Suppress("DEPRECATION") // The Charset overload is API 33; the String one behaves the same.
+    private fun encode(value: String): String = URLEncoder.encode(value, Charsets.UTF_8.name()).replace("+", "%20")
 }

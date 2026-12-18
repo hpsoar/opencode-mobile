@@ -2,6 +2,7 @@ package ai.opencode.core.diagnostics
 
 import ai.opencode.core.log.AppLog
 import ai.opencode.core.tuning.InternalBuild
+import android.os.Build
 import android.os.Trace
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -139,13 +140,13 @@ object PerfTrace {
     private val cookies = AtomicInteger(0)
 
     fun instant(name: String) {
-        if (!Trace.isEnabled()) return
+        if (Build.VERSION.SDK_INT < 29 || !Trace.isEnabled()) return
         Trace.beginSection(sectionName(name))
         Trace.endSection()
     }
 
     inline fun <T> section(name: String, block: () -> T): T {
-        val tracing = Trace.isEnabled()
+        val tracing = Build.VERSION.SDK_INT >= 29 && Trace.isEnabled()
         if (tracing) Trace.beginSection(sectionName(name))
         try {
             return block()
@@ -157,17 +158,17 @@ object PerfTrace {
     /** Begins an async interval; pass the returned cookie to [end]. */
     fun begin(name: String): Int {
         val cookie = cookies.incrementAndGet()
-        if (Trace.isEnabled()) Trace.beginAsyncSection(sectionName(name), cookie)
+        if (Build.VERSION.SDK_INT >= 29 && Trace.isEnabled()) Trace.beginAsyncSection(sectionName(name), cookie)
         return cookie
     }
 
     fun end(name: String, cookie: Int) {
-        if (Trace.isEnabled()) Trace.endAsyncSection(sectionName(name), cookie)
+        if (Build.VERSION.SDK_INT >= 29 && Trace.isEnabled()) Trace.endAsyncSection(sectionName(name), cookie)
     }
 
     /** A counter track (frame stats, in-flight requests). */
     fun counter(name: String, value: Long) {
-        if (Trace.isEnabled()) Trace.setCounter(sectionName(name), value)
+        if (Build.VERSION.SDK_INT >= 29 && Trace.isEnabled()) Trace.setCounter(sectionName(name), value)
     }
 
     /** Trace names are capped at 127 characters. */

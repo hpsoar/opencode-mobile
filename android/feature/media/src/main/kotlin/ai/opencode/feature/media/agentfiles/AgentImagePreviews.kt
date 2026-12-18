@@ -9,7 +9,9 @@ import ai.opencode.server.retry.NetworkPathMonitor
 import android.content.ComponentCallbacks2
 import android.content.res.Configuration
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.ImageDecoder
+import android.os.Build
 import android.os.PowerManager
 import android.util.LruCache
 import androidx.compose.runtime.getValue
@@ -999,6 +1001,14 @@ class AgentImagePreviews(
         /** Decodes at most [maxPixelSize] on the long side, with EXIF orientation applied (iOS `CGImageSourceCreateThumbnailAtIndex`). */
         suspend fun decode(data: ByteArray, maxPixelSize: Int): Bitmap? = withContext(Dispatchers.Default) {
             try {
+                if (Build.VERSION.SDK_INT < 28) {
+                    // ImageDecoder is API 28; below it BitmapFactory takes a sample size.
+                    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                    BitmapFactory.decodeByteArray(data, 0, data.size, bounds)
+                    var sample = 1
+                    while (max(bounds.outWidth, bounds.outHeight) / sample > maxPixelSize) sample *= 2
+                    return@withContext BitmapFactory.decodeByteArray(data, 0, data.size, BitmapFactory.Options().apply { inSampleSize = sample })
+                }
                 ImageDecoder.decodeBitmap(ImageDecoder.createSource(ByteBuffer.wrap(data))) { decoder, info, _ ->
                     decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
                     val width = info.size.width

@@ -6,6 +6,7 @@ import ai.opencode.core.dependencies.dependency
 import ai.opencode.core.log.AppLog
 import android.content.Context
 import android.content.SharedPreferences
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import androidx.compose.runtime.mutableIntStateOf
@@ -504,7 +505,8 @@ class TuningStore(
         fun defaultAppBuild(context: Context): String = runCatching {
             val info = context.packageManager.getPackageInfo(context.packageName, 0)
             val version = info.versionName ?: "?"
-            "$version (${info.longVersionCode})"
+            val code = if (Build.VERSION.SDK_INT >= 28) info.longVersionCode else info.versionCode.toLong()
+            "$version ($code)"
         }.getOrDefault("?")
 
         private fun springBase(key: String): String? =

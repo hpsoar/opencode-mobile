@@ -88,8 +88,9 @@ data class SystemAction(
         }
 
         /** Percent-decoding only, as `URLComponents`: a `+` stays a `+`. */
+        @Suppress("DEPRECATION") // The Charset overload is API 33; the String one behaves the same.
         private fun decode(value: String): String? =
-            runCatching { URLDecoder.decode(value.replace("+", "%2B"), Charsets.UTF_8) }.getOrNull()
+            runCatching { URLDecoder.decode(value.replace("+", "%2B"), Charsets.UTF_8.name()) }.getOrNull()
     }
 }
 

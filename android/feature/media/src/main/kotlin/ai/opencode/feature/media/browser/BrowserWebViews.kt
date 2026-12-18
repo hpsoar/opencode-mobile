@@ -19,6 +19,7 @@ import android.content.pm.ApplicationInfo
 import android.content.res.Resources
 import android.graphics.Color
 import android.graphics.Bitmap
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.Message
@@ -598,9 +599,15 @@ class BrowserWebViews private constructor() {
                 view,
                 ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT),
             )
-            activity.window.insetsController?.apply {
-                systemBarsBehavior = WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-                hide(WindowInsets.Type.systemBars())
+            if (Build.VERSION.SDK_INT >= 30) {
+                activity.window.insetsController?.apply {
+                    systemBarsBehavior = WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                    hide(WindowInsets.Type.systemBars())
+                }
+            } else {
+                @Suppress("DEPRECATION")
+                activity.window.decorView.systemUiVisibility =
+                    View.SYSTEM_UI_FLAG_FULLSCREEN or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
             }
             entry.fullscreen = view
             entry.fullscreenCallback = callback
@@ -616,7 +623,15 @@ class BrowserWebViews private constructor() {
         entry.fullscreen = null
         entry.fullscreenCallback = null
         (view.parent as? ViewGroup)?.removeView(view)
-        activityOf(entry.context.baseContext)?.window?.insetsController?.show(WindowInsets.Type.systemBars())
+        val window = activityOf(entry.context.baseContext)?.window
+        if (window != null) {
+            if (Build.VERSION.SDK_INT >= 30) {
+                window.insetsController?.show(WindowInsets.Type.systemBars())
+            } else {
+                @Suppress("DEPRECATION")
+                window.decorView.systemUiVisibility = View.SYSTEM_UI_FLAG_VISIBLE
+            }
+        }
         callback?.onCustomViewHidden()
     }
 

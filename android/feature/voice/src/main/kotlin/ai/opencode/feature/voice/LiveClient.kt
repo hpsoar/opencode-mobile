@@ -1,6 +1,8 @@
 package ai.opencode.feature.voice
 
 import ai.opencode.core.dependencies.*
+import ai.opencode.core.sharing.SharedKeys
+import ai.opencode.core.sharing.shared
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
@@ -99,7 +101,8 @@ class LiveTransportChoice(private val date: DateClient = dependency(DateClient))
     @Synchronized fun webRTCConnected() { failedAt = null }
     suspend fun <Connection> connect(webRTC: suspend () -> Connection, webSocket: suspend () -> Connection): Connection {
         if (VoiceLabEnvironment.string("OPENCODE_LAB_LIVE_URL") != null ||
-            VoiceLabEnvironment.string("OPENCODE_LAB_REALTIME_URL") != null || !prefersWebRTC) return webSocket()
+            VoiceLabEnvironment.string("OPENCODE_LAB_REALTIME_URL") != null ||
+            shared(SharedKeys.realtimeGatewayURL).value.isNotBlank() || !prefersWebRTC) return webSocket()
         val rtcError = try { return webRTC().also { webRTCConnected() }
         } catch (error: LiveRTCRejected) { throw RealtimeClientError.Closed(error.message)
         } catch (error: CancellationException) { throw error

@@ -5,11 +5,13 @@ import ai.opencode.server.model.OpenCodeProject
 import ai.opencode.server.model.OpenCodeSession
 import ai.opencode.server.model.ProjectMark
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.ImageDecoder
 import android.graphics.Paint
 import android.graphics.Rect
 import android.graphics.RectF
+import android.os.Build
 import androidx.compose.runtime.Immutable
 import androidx.core.graphics.createBitmap
 import androidx.compose.ui.graphics.Color
@@ -322,7 +324,21 @@ class ProjectIcon private constructor(
          * multi-image file (ICO) decodes its largest image.
          */
         fun decodeRaster(data: ByteArray): Bitmap? = try {
-            ImageDecoder.decodeBitmap(ImageDecoder.createSource(ByteBuffer.wrap(data))) { decoder, info, _ ->
+            if (Build.VERSION.SDK_INT < 28) {
+                // ImageDecoder is API 28; below it BitmapFactory samples with inSampleSize.
+                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                BitmapFactory.decodeByteArray(data, 0, data.size, bounds)
+                val w = bounds.outWidth
+                val h = bounds.outHeight
+                if (w <= 0 || h <= 0 || w > maximumSourceDimension || h > maximumSourceDimension ||
+                    min(w, h) < minimumPixels
+                ) {
+                    throw Rejected()
+                }
+                var sample = 1
+                while (max(w, h) / sample > maximumPixels) sample *= 2
+                BitmapFactory.decodeByteArray(data, 0, data.size, BitmapFactory.Options().apply { inSampleSize = sample })
+            } else ImageDecoder.decodeBitmap(ImageDecoder.createSource(ByteBuffer.wrap(data))) { decoder, info, _ ->
                 val w = info.size.width
                 val h = info.size.height
                 if (w <= 0 || h <= 0 || w > maximumSourceDimension || h > maximumSourceDimension ||

@@ -81,6 +81,8 @@ class HomeSettingsFeature : Reducer<HomeSettingsFeature.State, HomeSettingsFeatu
         data class CallVoiceChanged(val voice: CallVoice) : Action
         data class OpenAIAPIKeyChanged(val key: String?) : Action
         data class XaiAPIKeyChanged(val key: String?) : Action
+        /** Settings › Voice: the realtime voice gateway address ("" clears it). */
+        data class RealtimeGatewayURLChanged(val url: String) : Action
         data class VerifiedVoiceKeyFingerprintChanged(val fingerprint: String?) : Action
         data class AppThemeChanged(val theme: AppTheme) : Action
         data class AppearanceColorSchemeChanged(val scheme: AppearanceColorScheme) : Action
@@ -212,6 +214,7 @@ class HomeSettingsFeature : Reducer<HomeSettingsFeature.State, HomeSettingsFeatu
             is Action.CallVoiceChanged -> setShared(VoiceSharedKeys.callVoice, action.voice)
             is Action.OpenAIAPIKeyChanged -> setShared(SharedKeys.openAIAPIKey, action.key)
             is Action.XaiAPIKeyChanged -> setShared(SharedKeys.xaiAPIKey, action.key)
+            is Action.RealtimeGatewayURLChanged -> setShared(SharedKeys.realtimeGatewayURL, action.url)
             is Action.VerifiedVoiceKeyFingerprintChanged ->
                 setShared(SharedKeys.verifiedVoiceKeyFingerprint, action.fingerprint)
             is Action.AppThemeChanged ->

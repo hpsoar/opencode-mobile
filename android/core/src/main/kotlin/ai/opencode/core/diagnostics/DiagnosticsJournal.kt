@@ -1,6 +1,7 @@
 package ai.opencode.core.diagnostics
 
 import android.content.Context
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import androidx.lifecycle.DefaultLifecycleObserver
@@ -218,9 +219,12 @@ class DiagnosticsJournal(
         /** `noBackupFilesDir/Diagnostics`, following the app's foreground state. */
         fun live(context: Context): DiagnosticsJournal {
             val info = runCatching { context.packageManager.getPackageInfo(context.packageName, 0) }.getOrNull()
+            val code = info?.let {
+                if (Build.VERSION.SDK_INT >= 28) it.longVersionCode else it.versionCode.toLong()
+            }
             val journal = DiagnosticsJournal(
                 directory = File(context.noBackupFilesDir, "Diagnostics"),
-                build = "${info?.versionName ?: "?"} (${info?.longVersionCode ?: "?"})",
+                build = "${info?.versionName ?: "?"} (${code ?: "?"})",
             )
             journal.followApplicationState()
             return journal

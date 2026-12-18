@@ -27,6 +27,7 @@ import android.content.pm.PackageManager
 import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraManager
 import android.net.Uri
+import android.os.Build
 import android.provider.Settings
 import android.view.Surface
 import androidx.annotation.OptIn
@@ -1159,13 +1160,16 @@ private class AttachmentCaptureSession(
         val logical = runCatching { manager.getCameraCharacteristics(logicalID) }.getOrNull() ?: return emptyList()
         val main = equivalentFocalLength(logical) ?: return emptyList()
         val ratios = mutableListOf<Double>()
-        for (id in logical.physicalCameraIds) {
-            val physical = runCatching { manager.getCameraCharacteristics(id) }.getOrNull() ?: continue
-            val focal = equivalentFocalLength(physical) ?: continue
-            val ratio = focal / main
-            // Focal lengths only approximate a lens's zoom (a 3× telephoto measures about 2.7):
-            // a telephoto takes its nominal whole number, as the phone's own camera labels it.
-            ratios.add(if (ratio >= TELEPHOTO_MIN_RATIO) round(ratio) else ratio)
+        // Physical camera ids are API 28; below it the zoom list stays empty.
+        if (Build.VERSION.SDK_INT >= 28) {
+            for (id in logical.physicalCameraIds) {
+                val physical = runCatching { manager.getCameraCharacteristics(id) }.getOrNull() ?: continue
+                val focal = equivalentFocalLength(physical) ?: continue
+                val ratio = focal / main
+                // Focal lengths only approximate a lens's zoom (a 3× telephoto measures about 2.7):
+                // a telephoto takes its nominal whole number, as the phone's own camera labels it.
+                ratios.add(if (ratio >= TELEPHOTO_MIN_RATIO) round(ratio) else ratio)
+            }
         }
         return ratios
     }

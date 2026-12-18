@@ -1,6 +1,8 @@
 package ai.opencode.feature.voice
 
 import ai.opencode.core.dependencies.*
+import ai.opencode.core.sharing.SharedKeys
+import ai.opencode.core.sharing.shared
 import android.media.AudioAttributes
 import android.media.AudioFormat
 import android.media.AudioTrack
@@ -49,11 +51,22 @@ object VoiceScriptedDemo {
         (0.22 + 0.68 * abs(sin(at * PI * rate + seed)) * (0.7 + 0.3 * sin(at * 6.8 + seed * 2.3))).toFloat()
 }
 
-/** All switches go through VoiceLabEnvironment: release builds cannot enable
- * scripted calls, input injection, alternate URLs or lab credentials. Time scale is 1. */
+/** Scripted calls, input injection and lab credentials go through VoiceLabEnvironment: release
+ * builds cannot enable them. The realtime gateway address is the exception: a normal setting,
+ * read by [realtimeURL]. Time scale is 1. */
 object VoiceLabDemo {
+    /** Shipped with the Qwen build; blank until the gateway address is known. */
+    private const val shippedRealtimeURL = ""
+    private const val shippedRealtimeModel = "qwen-audio-3.0-realtime-plus"
+    private const val shippedRealtimeVoice = "longanqian"
+
     val isEnabled get() = VoiceLabEnvironment.string("OPENCODE_LAB_VOICE_DEMO") != null
     val realtimeURL get() = VoiceLabEnvironment.string("OPENCODE_LAB_REALTIME_URL")
+        ?: shared(SharedKeys.realtimeGatewayURL).value.ifBlank { null }
+        ?: shippedRealtimeURL.ifBlank { null }
+    val realtimeModel get() = VoiceLabEnvironment.string("OPENCODE_LAB_REALTIME_MODEL") ?: shippedRealtimeModel
+    val realtimeVoice get() = VoiceLabEnvironment.string("OPENCODE_LAB_REALTIME_VOICE") ?: shippedRealtimeVoice
+    val isQwenRealtime get() = realtimeURL != null && realtimeModel.startsWith("qwen-audio")
     val liveURL get() = VoiceLabEnvironment.string("OPENCODE_LAB_LIVE_URL")
     val liveRTCURL get() = VoiceLabEnvironment.string("OPENCODE_LAB_LIVE_RTC_URL")
     val hasStandInServer get() = realtimeURL != null || liveURL != null

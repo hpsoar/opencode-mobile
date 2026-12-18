@@ -8,6 +8,7 @@ import ai.opencode.core.diagnostics.LabMarks
 import ai.opencode.core.log.AppLog
 import android.media.AudioManager
 import android.content.Context
+import android.os.Build
 import android.os.VibrationAttributes
 import android.os.VibrationEffect
 import android.os.VibrationEffect.Composition
@@ -114,9 +115,13 @@ fun <T> HapticEffect(haptic: Haptic, trigger: T, condition: (old: T, new: T) -> 
  */
 internal class LiveHaptics(context: Context) {
     private val context = context.applicationContext
-    private val vibrator: Vibrator =
+    private val vibrator: Vibrator = if (Build.VERSION.SDK_INT >= 31) {
         (context.getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as VibratorManager).defaultVibrator
-    private val primitives = vibrator.areAllPrimitivesSupported(
+    } else {
+        @Suppress("DEPRECATION")
+        context.getSystemService(Context.VIBRATOR_SERVICE) as Vibrator
+    }
+    private val primitives = Build.VERSION.SDK_INT >= 30 && vibrator.areAllPrimitivesSupported(
         Composition.PRIMITIVE_CLICK,
         Composition.PRIMITIVE_TICK,
         Composition.PRIMITIVE_LOW_TICK,
@@ -146,11 +151,20 @@ internal class LiveHaptics(context: Context) {
 
     private val tracer = Executors.newSingleThreadExecutor { Thread(it, "haptics-trace").apply { isDaemon = true } }
 
-    private val touch = VibrationAttributes.createForUsage(VibrationAttributes.USAGE_TOUCH)
+    private val touch: VibrationAttributes? =
+        if (Build.VERSION.SDK_INT >= 33) VibrationAttributes.createForUsage(VibrationAttributes.USAGE_TOUCH) else null
+
+    private fun vibrate(effect: VibrationEffect) {
+        val attributes = touch
+        if (Build.VERSION.SDK_INT >= 33 && attributes != null) vibrator.vibrate(effect, attributes)
+        else @Suppress("DEPRECATION") vibrator.vibrate(effect)
+    }
+
     private val grainEffects = arrayOfNulls<VibrationEffect>(FieldGrain.Kind.entries.size * FieldGrain.LEVELS)
 
     /** One field grain: a single primitive on touch attributes, or nothing without primitive support. */
     fun playGrain(kind: FieldGrain.Kind, level: Int) {
+        if (Build.VERSION.SDK_INT < 30) return
         if (!primitives || !isActive() || !systemHapticsEnabled() || !vibrator.hasVibrator()) return
         val index = kind.ordinal * FieldGrain.LEVELS + level.coerceIn(0, FieldGrain.LEVELS - 1)
         var effect = grainEffects[index]
@@ -162,7 +176,7 @@ internal class LiveHaptics(context: Context) {
             effect = VibrationEffect.startComposition().addPrimitive(primitive, FieldGrain.scale(level)).compose()
             grainEffects[index] = effect
         }
-        runCatching { vibrator.vibrate(effect, touch) }
+        runCatching { vibrate(effect) }
             .onFailure { AppLog.app.error { "Field haptic failed: ${it::class.java.simpleName}" } }
     }
 
@@ -173,7 +187,7 @@ internal class LiveHaptics(context: Context) {
         Settings.System.getInt(context.contentResolver, Settings.System.HAPTIC_FEEDBACK_ENABLED, 1) != 0
 
     private fun effect(feedback: HapticFeedback): VibrationEffect {
-        if (!primitives) return fallback(feedback)
+        if (Build.VERSION.SDK_INT < 30 || !primitives) return fallback(feedback)
         val composition = VibrationEffect.startComposition()
         when (feedback) {
             HapticFeedback.Selection -> composition.addPrimitive(Composition.PRIMITIVE_TICK, 0.6f)
@@ -204,13 +218,23 @@ internal class LiveHaptics(context: Context) {
         return composition.compose()
     }
 
-    private fun fallback(feedback: HapticFeedback): VibrationEffect = VibrationEffect.createPredefined(
-        when (feedback) {
-            HapticFeedback.Selection -> VibrationEffect.EFFECT_TICK
-            is HapticFeedback.Impact -> if (feedback.style == HapticFeedback.Style.Heavy) VibrationEffect.EFFECT_HEAVY_CLICK else VibrationEffect.EFFECT_CLICK
-            is HapticFeedback.Notification -> if (feedback.kind == HapticFeedback.Kind.Success) VibrationEffect.EFFECT_DOUBLE_CLICK else VibrationEffect.EFFECT_HEAVY_CLICK
-        },
-    )
+    private fun fallback(feedback: HapticFeedback): VibrationEffect {
+        if (Build.VERSION.SDK_INT < 29) return VibrationEffect.createOneShot(
+            when (feedback) {
+                HapticFeedback.Selection -> 8
+                is HapticFeedback.Impact -> if (feedback.style == HapticFeedback.Style.Heavy) 30 else 15
+                is HapticFeedback.Notification -> 40
+            },
+            VibrationEffect.DEFAULT_AMPLITUDE,
+        )
+        return VibrationEffect.createPredefined(
+            when (feedback) {
+                HapticFeedback.Selection -> VibrationEffect.EFFECT_TICK
+                is HapticFeedback.Impact -> if (feedback.style == HapticFeedback.Style.Heavy) VibrationEffect.EFFECT_HEAVY_CLICK else VibrationEffect.EFFECT_CLICK
+                is HapticFeedback.Notification -> if (feedback.kind == HapticFeedback.Kind.Success) VibrationEffect.EFFECT_DOUBLE_CLICK else VibrationEffect.EFFECT_HEAVY_CLICK
+            },
+        )
+    }
 }
 
 /** The audio half of a haptic's trace line. `audio=` is the `AudioManager` mode. */

@@ -7,9 +7,11 @@ import ai.opencode.server.model.OpenCodeOutgoingAttachment
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.ImageDecoder
 import android.media.MediaMetadataRetriever
 import android.net.Uri
+import android.os.Build
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -39,20 +41,35 @@ object SharedImageEncoder {
 
     fun jpeg(data: ByteArray): ByteArray? {
         if (data.size > MAX_SOURCE_BYTES) return null
-        return jpeg(ImageDecoder.createSource(ByteBuffer.wrap(data)))
+        // ImageDecoder is API 28; below it BitmapFactory samples (and keeps the EXIF rotation in the pixels).
+        return if (Build.VERSION.SDK_INT < 28) {
+            encode(sampledBytes(data, MAX_PIXEL_SIZE))
+        } else {
+            jpeg(ImageDecoder.createSource(ByteBuffer.wrap(data)))
+        }
     }
 
     /** Decodes straight from the file so a large original is never held in memory whole. */
     fun jpeg(file: File): ByteArray? {
         if (!file.isFile || file.length() > MAX_SOURCE_BYTES) return null
-        return jpeg(ImageDecoder.createSource(file))
+        return if (Build.VERSION.SDK_INT < 28) {
+            encode(sampledFile(file, MAX_PIXEL_SIZE))
+        } else {
+            jpeg(ImageDecoder.createSource(file))
+        }
     }
 
     fun thumbnail(data: ByteArray, maxPixelSize: Int): Bitmap? =
-        decode(ImageDecoder.createSource(ByteBuffer.wrap(data)), maxPixelSize)
+        if (Build.VERSION.SDK_INT < 28) {
+            sampledBytes(data, maxPixelSize)
+        } else {
+            decode(ImageDecoder.createSource(ByteBuffer.wrap(data)), maxPixelSize)
+        }
 
-    private fun jpeg(source: ImageDecoder.Source): ByteArray? {
-        val bitmap = decode(source, MAX_PIXEL_SIZE) ?: return null
+    private fun jpeg(source: ImageDecoder.Source): ByteArray? = encode(decode(source, MAX_PIXEL_SIZE))
+
+    private fun encode(bitmap: Bitmap?): ByteArray? {
+        bitmap ?: return null
         return try {
             val out = ByteArrayOutputStream()
             if (!bitmap.compress(Bitmap.CompressFormat.JPEG, (COMPRESSION_QUALITY * 100).roundToInt(), out)) null else out.toByteArray()
@@ -61,8 +78,28 @@ object SharedImageEncoder {
         }
     }
 
+    /** Below API 28: `inSampleSize` only shrinks, never upscales. */
+    private fun sampledBytes(data: ByteArray, maxPixelSize: Int): Bitmap? = runCatching {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(data, 0, data.size, bounds)
+        BitmapFactory.decodeByteArray(data, 0, data.size, BitmapFactory.Options().apply { inSampleSize = sampleSize(bounds.outWidth, bounds.outHeight, maxPixelSize) })
+    }.getOrNull()
+
+    private fun sampledFile(file: File, maxPixelSize: Int): Bitmap? = runCatching {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeFile(file.path, bounds)
+        BitmapFactory.decodeFile(file.path, BitmapFactory.Options().apply { inSampleSize = sampleSize(bounds.outWidth, bounds.outHeight, maxPixelSize) })
+    }.getOrNull()
+
+    private fun sampleSize(width: Int, height: Int, maxPixelSize: Int): Int {
+        var sample = 1
+        while (max(width, height) / sample > maxPixelSize) sample *= 2
+        return sample
+    }
+
     /** Never upscales: only images larger than [maxPixelSize] on their long edge shrink. */
     private fun decode(source: ImageDecoder.Source, maxPixelSize: Int): Bitmap? = runCatching {
+        if (Build.VERSION.SDK_INT < 28) return@runCatching null
         ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
             decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
             decoder.isMutableRequired = false
@@ -141,8 +178,20 @@ object ComposerItemProviderLoader {
         val retriever = MediaMetadataRetriever()
         return try {
             retriever.setDataSource(context, uri)
-            val frame = retriever.getScaledFrameAtTime(0, MediaMetadataRetriever.OPTION_CLOSEST_SYNC, MOVIE_FRAME_MAX, MOVIE_FRAME_MAX)
-                ?: return null
+            val frame = (if (Build.VERSION.SDK_INT >= 27) {
+                retriever.getScaledFrameAtTime(0, MediaMetadataRetriever.OPTION_CLOSEST_SYNC, MOVIE_FRAME_MAX, MOVIE_FRAME_MAX)
+            } else {
+                // getScaledFrameAtTime is API 27; below it the raw frame is scaled here.
+                @Suppress("DEPRECATION")
+                retriever.getFrameAtTime(0, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)?.let { raw ->
+                    val long = max(raw.width, raw.height)
+                    if (long <= MOVIE_FRAME_MAX) raw else {
+                        val scale = MOVIE_FRAME_MAX.toDouble() / long
+                        Bitmap.createScaledBitmap(raw, max(1, (raw.width * scale).roundToInt()), max(1, (raw.height * scale).roundToInt()), true)
+                            .also { scaled -> if (scaled !== raw) raw.recycle() }
+                    }
+                }
+            }) ?: return null
             val out = ByteArrayOutputStream()
             try {
                 if (!frame.compress(Bitmap.CompressFormat.JPEG, MOVIE_FRAME_QUALITY, out)) return null

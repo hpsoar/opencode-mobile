@@ -4,7 +4,9 @@ import android.app.Activity
 import android.appwidget.AppWidgetHostView
 import android.appwidget.AppWidgetManager
 import android.content.ComponentName
+import android.content.res.Configuration
 import android.graphics.Color
+import android.os.Build
 import android.os.Bundle
 import android.widget.LinearLayout
 import android.widget.ScrollView
@@ -35,7 +37,7 @@ class HomeWidgetLabActivity : Activity() {
         super.onCreate(savedInstanceState)
         val name = intent.getStringExtra("widget") ?: return finish()
         HomeWidgetFixtures.named(intent.getStringExtra("fixture"))?.let { fixture -> HomeWidgetStore.update(this) { fixture } }
-        val home = HomeWidgets::class.java.packageName
+        val home = HomeWidgets::class.java.name.substringBeforeLast('.')
         if (intent.getBooleanExtra("pin", false)) {
             AppWidgetManager.getInstance(this).requestPinAppWidget(ComponentName(this, "$home.${name}WidgetReceiver"), null, null)
             return finish()
@@ -51,7 +53,11 @@ class HomeWidgetLabActivity : Activity() {
             orientation = LinearLayout.VERTICAL
             setPadding(gap, gap * 3, gap, gap)
         }
-        val night = resources.configuration.isNightModeActive
+        val night = if (Build.VERSION.SDK_INT >= 30) {
+            resources.configuration.isNightModeActive
+        } else {
+            (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
+        }
         setContentView(ScrollView(this).apply {
             setBackgroundColor(if (night) Color.rgb(38, 44, 56) else Color.rgb(196, 205, 220))
             addView(column)

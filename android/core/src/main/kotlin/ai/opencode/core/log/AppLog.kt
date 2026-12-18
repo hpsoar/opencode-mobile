@@ -1,5 +1,6 @@
 package ai.opencode.core.log
 
+import android.os.Build
 import android.os.Trace
 import android.util.Log
 import java.time.Instant
@@ -35,7 +36,7 @@ class AppLog private constructor(val category: String, subsystem: String = SUBSY
         val text = message().replace('\r', ' ').replace('\n', ' ')
         Log.println(priority, tag, text)
         // `opencode.perf` lines double as Perfetto instants named by their first word.
-        if (traces && Trace.isEnabled()) {
+        if (traces && Build.VERSION.SDK_INT >= 29 && Trace.isEnabled()) {
             Trace.beginSection("oc:" + text.substringBefore(' ').take(117))
             Trace.endSection()
         }

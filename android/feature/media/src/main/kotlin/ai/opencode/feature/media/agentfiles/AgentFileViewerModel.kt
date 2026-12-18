@@ -13,9 +13,11 @@ import android.content.ClipData
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.ImageDecoder
 import android.graphics.pdf.PdfRenderer
 import android.net.Uri
+import android.os.Build
 import android.os.ParcelFileDescriptor
 import androidx.annotation.OptIn
 import androidx.compose.runtime.getValue
@@ -422,6 +424,15 @@ class AgentFileViewerModel(
 
         internal suspend fun loadImage(file: File): Bitmap? = withContext(Dispatchers.IO) {
             runCatching {
+                if (Build.VERSION.SDK_INT < 28) {
+                    // ImageDecoder is API 28; below it BitmapFactory samples the same way.
+                    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                    BitmapFactory.decodeFile(file.path, bounds)
+                    val pixels = bounds.outWidth.toLong() * bounds.outHeight
+                    var sample = 1
+                    while (pixels / (sample.toLong() * sample) > MAX_IMAGE_PIXELS) sample *= 2
+                    return@runCatching BitmapFactory.decodeFile(file.path, BitmapFactory.Options().apply { inSampleSize = sample })
+                }
                 ImageDecoder.decodeBitmap(ImageDecoder.createSource(file)) { decoder, info, _ ->
                     // Android won't draw a bitmap over ~100 MB; keep the original otherwise.
                     val pixels = info.size.width.toLong() * info.size.height

@@ -22,6 +22,10 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
@@ -102,5 +106,29 @@ internal fun VoiceKeyEditor(state: VoiceSettingsFeature.State, voice: VoiceStore
                 }
             }
         }
+    }
+}
+
+/** Settings › Voice: the realtime gateway address, kept on the phone across restarts. */
+@Composable
+internal fun VoiceGatewayRow(state: VoiceSettingsFeature.State, settings: (HomeSettingsFeature.Action) -> Unit) {
+    var gateway by remember { mutableStateOf(state.realtimeGatewayURL) }
+    Column(Modifier.padding(horizontal = 16.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(
+            stringResource(R.string.settings_voice_gateway_title),
+            style = SettingsText.title,
+            color = OpenCodeTheme.colors.text,
+        )
+        OpenCodeTextField(
+            value = gateway,
+            onValueChange = { value ->
+                gateway = value
+                settings(HomeSettingsFeature.Action.RealtimeGatewayURLChanged(value.trim()))
+            },
+            placeholder = stringResource(R.string.settings_voice_gateway_placeholder),
+            singleLine = true,
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, autoCorrectEnabled = false),
+            textStyle = OpenCodeTextStyles.subheadline.copy(fontFamily = OpenCodeFonts.monospace),
+        )
     }
 }

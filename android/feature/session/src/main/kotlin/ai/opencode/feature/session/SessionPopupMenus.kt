@@ -6,6 +6,8 @@ import ai.opencode.core.ui.OpenCodeIconSize
 import ai.opencode.core.ui.SFSymbol
 import android.view.View
 import android.view.accessibility.AccessibilityManager
+import android.os.Build
+import androidx.core.view.OneShotPreDrawListener
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.MenuDefaults
 import androidx.compose.material3.Text
@@ -81,10 +83,15 @@ internal fun MenuTakesTalkBackFocus(hostView: View, expanded: Boolean, firstRow:
 
 /** Resumes once this view's window commits its next frame. */
 private suspend fun View.awaitFrameCommit() = suspendCancellableCoroutine { continuation ->
-    val observer = viewTreeObserver
     val callback = Runnable { if (continuation.isActive) continuation.resume(Unit) }
-    observer.registerFrameCommitCallback(callback)
-    continuation.invokeOnCancellation { if (observer.isAlive) observer.unregisterFrameCommitCallback(callback) }
+    if (Build.VERSION.SDK_INT >= 29) {
+        val observer = viewTreeObserver
+        observer.registerFrameCommitCallback(callback)
+        continuation.invokeOnCancellation { if (observer.isAlive) observer.unregisterFrameCommitCallback(callback) }
+    } else {
+        OneShotPreDrawListener.add(this, callback)
+        continuation.invokeOnCancellation { }
+    }
     invalidate()
 }
 
