@@ -787,6 +787,23 @@ class VoiceCaptureGateTests {
         assertTrue(all.all { kotlin.math.abs(it - (0.25f * Short.MAX_VALUE).toInt()) < 200 })
     }
 
+    @Test fun fortyEightKhzCaptureIsResampledToA24KhzChunk() = runBlocking {
+        val gate = CaptureGate()
+        gate.open()
+        val channel = Channel<ByteArray>(Channel.UNLIMITED)
+        val forwarder = CaptureForwarder(gate = gate, continuation = channel, quality = VoiceAudioQuality(), levels = VoiceAudioLevels())
+        val input = ShortArray(PCM.captureChunkFrames) { (0.5f * Short.MAX_VALUE).toInt().toShort() }
+        repeat(2) { forwarder.receive(input, input.size, PCM.captureSampleRate, 1) }
+        channel.close()
+
+        val chunks = mutableListOf<ByteArray>()
+        for (chunk in channel) chunks += chunk
+        assertEquals(1, chunks.size)
+        assertEquals(PCM.chunkFrames, chunks[0].size / 2)
+        val expected = (0.5f * Short.MAX_VALUE).toInt()
+        assertTrue(samples(chunks[0]).all { kotlin.math.abs(it - expected) < 200 })
+    }
+
     @Test fun mutedFramesAreDroppedToo() = runBlocking {
         val gate = CaptureGate()
         gate.open()

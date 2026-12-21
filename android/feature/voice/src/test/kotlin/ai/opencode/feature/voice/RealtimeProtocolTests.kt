@@ -109,6 +109,23 @@ class RealtimeProtocolTests {
         assertEquals(config.sessionUpdate, config.sessionUpdate(includeAudioFormat = false))
     }
 
+    @Test fun qwenSessionUpdateUsesSmartTurn() {
+        val config = RealtimeSessionConfig(
+            model = "qwen-audio-3.0-realtime-plus",
+            wire = RealtimeWire.qwen,
+            instructions = "Be brief.",
+            tools = emptyList(),
+        )
+        val json = decode(RealtimeCommand.SessionUpdate(config).encoded())
+        val session = json["session"] ?: return fail("session missing")
+        assertEquals(s("smart_turn"), session["turn_detection"]?.get("type"))
+        assertNull(session["turn_detection"]?.get("threshold"))
+        assertNull(session["turn_detection"]?.get("silence_duration_ms"))
+        assertEquals(RealtimeJSONs.array(listOf(s("audio"), s("text"))), session["modalities"])
+        assertEquals(s("longanqian"), session["voice"])
+        assertEquals(s("Be brief."), session["instructions"])
+    }
+
     @Test fun decodesTheEventsTheCallDependsOn() {
         val cases: List<Pair<String, RealtimeServerEvent>> = listOf(
             """{"type":"session.created","session":{}}""" to RealtimeServerEvent.SessionCreated(expiresAt = null),

@@ -353,20 +353,21 @@ class VoiceAudioEngine(
     }
     @SuppressLint("MissingPermission") // Permission checked before this on every start.
     private fun buildHardware() {
-        val inputSize = AudioRecord.getMinBufferSize(24000, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
+        val inputSize = AudioRecord.getMinBufferSize(PCM.captureSampleRate, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
         val outputSize = AudioTrack.getMinBufferSize(24000, AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_FLOAT)
         if (inputSize <= 0 || outputSize <= 0) throw VoiceAudioError.formatUnavailable
         record = AudioRecord.Builder().setAudioSource(if (demo) MediaRecorder.AudioSource.MIC else MediaRecorder.AudioSource.VOICE_COMMUNICATION)
-            .setAudioFormat(PCM.transportFormat).setBufferSizeInBytes(max(inputSize, PCM.chunkFrames * 4)).build()
+            .setAudioFormat(PCM.captureFormat).setBufferSizeInBytes(max(inputSize, PCM.captureChunkFrames * 4)).build()
         track = AudioTrack.Builder().setAudioAttributes(LiveVoiceAudioSession.attributes(demo)).setAudioFormat(PCM.playbackFormat)
             .setTransferMode(AudioTrack.MODE_STREAM).setPerformanceMode(AudioTrack.PERFORMANCE_MODE_LOW_LATENCY)
             .setBufferSizeInBytes(max(outputSize, 480 * 4)).build()
         if (record?.state != AudioRecord.STATE_INITIALIZED || track?.state != AudioTrack.STATE_INITIALIZED) throw VoiceAudioError.formatUnavailable
         if (!demo) {
             val audioID = record!!.audioSessionId
-            if (AcousticEchoCanceler.isAvailable()) AcousticEchoCanceler.create(audioID)?.let { it.enabled = true; effects.add(it) }
+            val aec = if (AcousticEchoCanceler.isAvailable()) AcousticEchoCanceler.create(audioID)?.also { it.enabled = true; effects.add(it) } else null
             if (NoiseSuppressor.isAvailable()) NoiseSuppressor.create(audioID)?.let { it.enabled = true; effects.add(it) }
             if (AutomaticGainControl.isAvailable()) AutomaticGainControl.create(audioID)?.let { it.enabled = true; effects.add(it) }
+            note(VoiceCallLog.Note.Kind.audio, "Capture: ${PCM.captureSampleRate} Hz · AEC: ${if (aec?.enabled == true) "on" else "unavailable"}")
         } else note(VoiceCallLog.Note.Kind.audio, "Demo Mode: voice plays as media, without echo cancellation")
         if (telemetry) renderedGaps.enable()
     }
@@ -375,11 +376,11 @@ class VoiceAudioEngine(
         if (!interrupted) { input.startRecording(); output.play() }
         captureThread = Thread({
             Process.setThreadPriority(Process.THREAD_PRIORITY_AUDIO)
-            val samples = ShortArray(1200)
+            val samples = ShortArray(PCM.captureChunkFrames)
             try { while (alive) {
                 if (interrupted) { Thread.sleep(10); continue }
                 val n = input.read(samples, 0, samples.size, AudioRecord.READ_BLOCKING)
-                if (n > 0) { if (!interrupted && lab?.input == null) forwarder.receive(samples, n, 24000, 1) }
+                if (n > 0) { if (!interrupted && lab?.input == null) forwarder.receive(samples, n, PCM.captureSampleRate, 1) }
                 else if (alive && !interrupted && n < 0) { hardwareFailed(n); break }
             } } catch (_: Exception) { if (alive && !interrupted) hardwareFailed(AudioRecord.ERROR_DEAD_OBJECT) }
         }, "voice-capture").apply { start() }

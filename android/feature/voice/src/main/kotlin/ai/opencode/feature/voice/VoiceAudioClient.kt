@@ -117,7 +117,7 @@ class VoiceEchoWindow {
     }
 }
 
-/** PCM16 little-endian mono 24 kHz. Capture is gated until noteConnected.
+/** PCM16 little-endian mono 24 kHz on the transport; local capture runs at 48 kHz for platform AEC and resamples to it. Capture is gated until noteConnected.
  * WebSocket transports collect capture and enqueue output. WebRTC's Java ADM can
  * instead use VoiceAudioEngine(externalOwner = true): it owns AudioRecord/Track;
  * feedCapture/recordExternalPlayback supply samples for meters and tracking and
@@ -271,8 +271,11 @@ object VoiceAudioHardware {
 object PCM {
     const val sampleRate = 24_000.0
     const val chunkFrames = 2_400
-    val transportFormat get() = android.media.AudioFormat.Builder().setEncoding(android.media.AudioFormat.ENCODING_PCM_16BIT)
-        .setSampleRate(sampleRate.toInt()).setChannelMask(android.media.AudioFormat.CHANNEL_IN_MONO).build()
+    /** Local capture runs at 48 kHz so platform echo cancellation gets its native rate; the forwarder resamples to [sampleRate]. */
+    const val captureSampleRate = 48_000
+    const val captureChunkFrames = 2_400
+    val captureFormat get() = android.media.AudioFormat.Builder().setEncoding(android.media.AudioFormat.ENCODING_PCM_16BIT)
+        .setSampleRate(captureSampleRate).setChannelMask(android.media.AudioFormat.CHANNEL_IN_MONO).build()
     val playbackFormat get() = android.media.AudioFormat.Builder().setEncoding(android.media.AudioFormat.ENCODING_PCM_FLOAT)
         .setSampleRate(sampleRate.toInt()).setChannelMask(android.media.AudioFormat.CHANNEL_OUT_MONO).build()
     fun sample(bytes: ByteArray, frame: Int): Int = ((bytes[frame * 2].toInt() and 255) or (bytes[frame * 2 + 1].toInt() shl 8)).toShort().toInt()
