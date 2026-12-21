@@ -131,6 +131,7 @@ class VoiceResumeTests {
         private val audioChannel = Channel<VoiceAudioEvent>(Channel.UNLIMITED)
         private val microphoneChannel = Channel<ByteArray>(Channel.UNLIMITED)
         val connectedNotifications = LockIsolated(0)
+        val enqueued = LockIsolated(0)
         private val marks = LockIsolated(listOf<String>())
         val socketEvents = LockIsolated(listOf<VoiceCallDiagnostics.SocketEvent>())
         val diagnostics = VoiceCallDiagnostics(
@@ -156,7 +157,7 @@ class VoiceResumeTests {
 
         val voiceEvents: List<String> get() = marks.value.filter { it.startsWith("voice_") }
 
-        suspend fun start(): Flow<VoiceCallEvent> {
+        suspend fun start(config: RealtimeSessionConfig = RealtimeSessionConfig(instructions = "", tools = emptyList())): Flow<VoiceCallEvent> {
             val realtime = RealtimeClient { _, _ ->
                 if (sockets.value.isNotEmpty() && failingConnects.value > 0) {
                     failingConnects.update { it - 1 }
@@ -171,7 +172,7 @@ class VoiceResumeTests {
                 VoiceAudioSession(
                     capture = microphoneChannel.receiveAsFlow(),
                     events = audioChannel.receiveAsFlow(),
-                    enqueue = { _, _ -> },
+                    enqueue = { _, _ -> enqueued.update { it + 1 } },
                     flush = { 0 },
                     setMuted = { },
                     stop = {},
@@ -180,7 +181,7 @@ class VoiceResumeTests {
             })
             return coordinator.start(
                 apiKey = "test",
-                config = RealtimeSessionConfig(instructions = "", tools = emptyList()),
+                config = config,
                 realtime = realtime,
                 audio = audio,
             )
@@ -277,6 +278,34 @@ class VoiceResumeTests {
         assertEquals(VoiceCallEvent.UserTranscript(itemID = "u1", text = "can you check the upload test", final = true), iterator.next())
         assertEquals(delegate("call_a", "Check the upload test"), iterator.next())
         assertFalse("A move never cancels a reply", first.commands.value.contains(RealtimeCommand.ResponseCancel))
+        harness.coordinator.end()
+    }
+
+    @Test fun qwenGatewayDropsMicWhileItsOwnAudioIsPlaying() = timed {
+        val harness = Harness(timing())
+        val iterator = EventIterator(
+            harness.start(RealtimeSessionConfig(wire = RealtimeWire.qwen, instructions = "", tools = emptyList())),
+            this,
+        )
+        val first = harness.nextOpened()
+        first.yield(RealtimeServerEvent.SessionCreated(expiresAt = null))
+        assertEquals(VoiceCallEvent.Connected, iterator.next())
+        val chunk = ByteArray(24) { 1 }
+        harness.microphone(chunk)
+        eventually { first.commands.value.count { it is RealtimeCommand.AppendAudio } == 1 }
+        first.yield(RealtimeServerEvent.OutputAudio(responseID = "r1", itemID = "a1", pcm = ByteArray(4800)))
+        eventually { harness.enqueued.value == 1 }
+        harness.microphone(chunk)
+        delay(100.milliseconds)
+        assertEquals(1, first.commands.value.count { it is RealtimeCommand.AppendAudio })
+        harness.audio(VoiceAudioEvent.playbackDrained)
+        assertEquals(VoiceCallEvent.AssistantPlaybackFinished, iterator.next())
+        harness.microphone(chunk)
+        delay(100.milliseconds)
+        assertEquals(1, first.commands.value.count { it is RealtimeCommand.AppendAudio })
+        delay(500.milliseconds)
+        harness.microphone(chunk)
+        eventually { first.commands.value.count { it is RealtimeCommand.AppendAudio } == 2 }
         harness.coordinator.end()
     }
 

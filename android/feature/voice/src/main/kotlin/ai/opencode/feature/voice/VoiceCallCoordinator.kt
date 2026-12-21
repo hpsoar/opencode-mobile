@@ -4,6 +4,7 @@ import ai.opencode.core.dependencies.dependency
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.Flow
 import kotlin.time.Duration
+import kotlin.time.Duration.Companion.milliseconds
 
 /** Realtime and Grok: server VAD owns turns, while the local floor prevents
  * tool replies from talking over the user or audio still playing. */
@@ -19,6 +20,9 @@ class VoiceCallCoordinator(
     private var realtime: RealtimeClient? = null
     private var config: RealtimeSessionConfig? = null
     private val qwenResampler = GeminiPCMResampler()
+    /** Qwen's gateway only has the device's echo canceller; its own voice must not reach server VAD. */
+    private val qwenEchoTail = 500.milliseconds
+    private var qwenEchoUntil: Duration? = null
     private var currentResponseID: String? = null
     private var cancelledResponseID: String? = null
     private var cancelledItemID: String? = null
@@ -127,7 +131,7 @@ class VoiceCallCoordinator(
         scheduleRotation(socket)
     }
     override suspend fun forwardCapture(chunk: ByteArray) {
-        if (finished) return
+        if (finished || qwenEchoGuarded()) return
         uplinkSendStarted()
         // Qwen's wire takes 16 kHz input; the capture delivers 24 kHz.
         val payload = if (config?.wire == RealtimeWire.qwen) qwenResampler.downsample24kTo16k(chunk) else chunk
@@ -135,6 +139,12 @@ class VoiceCallCoordinator(
         catch (error: CancellationException) { throw error }
         catch (_: Exception) { /* Audio chunks are best effort, never per-frame logged. */ }
         finally { uplinkSendFinished() }
+    }
+    private fun qwenEchoGuarded(): Boolean {
+        if (config?.wire != RealtimeWire.qwen) return false
+        if (floor.isPlaying) return true
+        val until = qwenEchoUntil ?: return false
+        return clock.now() < until
     }
     private fun transition(next: Pair<VoiceTurnTaking, Boolean>): Boolean { floor = next.first; return next.second }
     private suspend fun control(command: RealtimeCommand, name: String) {
@@ -268,6 +278,7 @@ class VoiceCallCoordinator(
     override suspend fun handleAudio(event: VoiceAudioEvent) {
         when (event) {
             VoiceAudioEvent.playbackDrained -> {
+                if (config?.wire == RealtimeWire.qwen) qwenEchoUntil = clock.now() + qwenEchoTail
                 emit(VoiceCallEvent.AssistantPlaybackFinished)
                 if (transition(floor.playbackDrained())) control(RealtimeCommand.ResponseCreate, "realtime.response_create")
                 swapToStandby()
@@ -281,5 +292,5 @@ class VoiceCallCoordinator(
             VoiceAudioEvent.mediaServicesReset -> { emit(VoiceCallEvent.ServiceError("Audio was reset by the system. Start the call again.")); finish(null) }
         }
     }
-    override fun finishing() { serverReplyTimeout?.cancel(); heldDelegations.forEach { it.second.cancel() }; heldDelegations.clear(); undelivered.clear() }
+    override fun finishing() { serverReplyTimeout?.cancel(); heldDelegations.forEach { it.second.cancel() }; heldDelegations.clear(); undelivered.clear(); qwenEchoUntil = null }
 }
