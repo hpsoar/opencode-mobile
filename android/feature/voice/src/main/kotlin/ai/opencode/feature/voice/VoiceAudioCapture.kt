@@ -10,8 +10,9 @@ class CaptureGate {
     fun close() { isOpen = false }
 }
 
-/** Audio-thread conversion/batching. Android AudioRecord converts hardware to our
- * 24-kHz format; external ADM callbacks can supply their own rate/channel count. */
+/** Audio-thread conversion/batching. Local AudioRecord captures at 48 kHz and is
+ * resampled to the 24-kHz transport format; external ADM callbacks can supply
+ * their own rate/channel count. */
 class CaptureForwarder(
     private val gate: CaptureGate, private val continuation: Channel<ByteArray>?,
     private val quality: VoiceAudioQuality, private val levels: VoiceAudioLevels = VoiceAudioLevels.shared,

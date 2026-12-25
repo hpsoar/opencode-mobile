@@ -178,20 +178,16 @@ data class RealtimeSessionConfig(
 
     /**
      * Qwen-Audio-Realtime's session shape: `modalities` instead of a session
-     * type, a system voice, `server_vad` (its turn modes are no semantic VAD),
-     * and function tools nested under `function`. Audio formats are fixed on
-     * this wire: 16 kHz in, 24 kHz out, so no format block.
+     * type, a system voice, Smart Turn, and function tools nested under
+     * `function`. Audio formats are fixed on this wire: 16 kHz in, 24 kHz out,
+     * so no format block.
      */
     val qwenSessionPayload: RealtimeJSON
         get() = RealtimeJSONs.obj(
             "modalities" to RealtimeJSONs.array(listOf(RealtimeJSONs.string("audio"), RealtimeJSONs.string("text"))),
             "voice" to RealtimeJSONs.string(wireVoice),
             "instructions" to RealtimeJSONs.string(instructions),
-            "turn_detection" to RealtimeJSONs.obj(
-                "type" to RealtimeJSONs.string("server_vad"),
-                "threshold" to RealtimeJSONs.number(0.5),
-                "silence_duration_ms" to RealtimeJSONs.number(800),
-            ),
+            "turn_detection" to RealtimeJSONs.obj("type" to RealtimeJSONs.string("smart_turn")),
             "tools" to RealtimeJSONs.array(tools.map(::qwenToolJSON)),
         )
 

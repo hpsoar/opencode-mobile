@@ -163,10 +163,9 @@ class RaiseToTalkRoutingTests {
     @Test fun externalRouteIgnoresTheEarAndLowering() = routingTest {
         val externalPorts = listOf(
             android.media.AudioDeviceInfo.TYPE_WIRED_HEADPHONES,
-            android.media.AudioDeviceInfo.TYPE_BLUETOOTH_SCO,
-            android.media.AudioDeviceInfo.TYPE_BLUETOOTH_A2DP,
             android.media.AudioDeviceInfo.TYPE_HDMI,
             android.media.AudioDeviceInfo.TYPE_USB_HEADSET,
+            android.media.AudioDeviceInfo.TYPE_HEARING_AID,
         )
         assertTrue(externalPorts.all(VoiceAudioRoute::isExternalOutput))
         for (port in externalPorts) {
@@ -189,6 +188,49 @@ class RaiseToTalkRoutingTests {
         }
     }
 
+    @Test fun bluetoothOutputsKeepTheCallsOwnSpeakerAndMicrophone() = routingTest {
+        // A connected car kit or headset is never the call's route: its microphone hears its own
+        // speaker, which the phone can't cancel, so the call stays on the phone's own devices.
+        val bluetoothPorts = listOf(
+            android.media.AudioDeviceInfo.TYPE_BLUETOOTH_SCO,
+            android.media.AudioDeviceInfo.TYPE_BLUETOOTH_A2DP,
+            android.media.AudioDeviceInfo.TYPE_BLE_HEADSET,
+            android.media.AudioDeviceInfo.TYPE_BLE_SPEAKER,
+        )
+        for (port in bluetoothPorts) {
+            assertTrue("$port", VoiceAudioRoute.isBluetoothOutput(port))
+            assertFalse("$port", VoiceAudioRoute.isExternalOutput(port))
+            assertFalse("$port", VoiceAudioRoute.hasExternalOutput(listOf(port)))
+            assertEquals(VoiceAudioRoute.Override.speaker, VoiceAudioRoute.desiredOverride(atEar = false, hasExternalOutput = VoiceAudioRoute.hasExternalOutput(listOf(port))))
+            assertEquals(VoiceAudioRoute.Override.none, VoiceAudioRoute.desiredOverride(atEar = true, hasExternalOutput = VoiceAudioRoute.hasExternalOutput(listOf(port))))
+
+            val fake = FakeVoiceAudioSession(listOf(port))
+            val notes = mutableListOf<String>()
+            val clock = RampClock()
+            val engine = routingEngine(fake, clock, atEar = false, notes = notes)
+            val audio = engine.start()
+            assertEquals("$port", listOf(Event.SetActive(true), Event.Route(atEar = false)), fake.events)
+            assertTrue("$port ${volumes(fake)}", volumes(fake).isEmpty())
+
+            // Raising the phone routes to the receiver, and lowering it ramps back to the speaker:
+            // the Bluetooth output never stands in for either.
+            fake.clearEvents()
+            synchronized(notes) { notes.clear() }
+            audio.setAtEar(true)
+            assertEquals(listOf(Event.Route(atEar = true)), fake.events)
+            synchronized(notes) { assertTrue("$port $notes", notes.firstOrNull()?.startsWith("At the ear: earpiece · ") == true) }
+
+            fake.clearEvents()
+            synchronized(notes) { notes.clear() }
+            audio.setAtEar(false)
+            assertEquals(listOf(Event.VolumeChanged(VoiceAudioEngine.speakerRampStartVolume), Event.Route(atEar = false)), fake.events)
+            synchronized(notes) { assertTrue("$port $notes", notes.any { it.startsWith("Away from the ear: speaker · ") }) }
+            clock.advance(VoiceAudioEngine.speakerRampDuration, engine)
+            assertEquals(1f, volumes(fake).last())
+            audio.stop()
+        }
+    }
+
     @Test fun oldDeviceUnavailableFallsBackToReceiverAtEarOrSpeakerWithRamp() = routingTest {
         // 1. Unplugging headphones while at the ear falls back to the receiver without ramping.
         val earFake = FakeVoiceAudioSession(listOf(android.media.AudioDeviceInfo.TYPE_WIRED_HEADPHONES))
@@ -207,8 +249,8 @@ class RaiseToTalkRoutingTests {
         synchronized(earNotes) { assertTrue("$earNotes", earNotes.firstOrNull()?.startsWith("At the ear: earpiece · ") == true) }
         earAudio.stop()
 
-        // 2. Taking earbuds out while away from the ear falls back to the speaker with the gain ramp.
-        val speakerFake = FakeVoiceAudioSession(listOf(android.media.AudioDeviceInfo.TYPE_BLUETOOTH_SCO))
+        // 2. Taking headphones out while away from the ear falls back to the speaker with the gain ramp.
+        val speakerFake = FakeVoiceAudioSession(listOf(android.media.AudioDeviceInfo.TYPE_WIRED_HEADPHONES))
         val speakerNotes = mutableListOf<String>()
         val clock = RampClock()
         val speakerEngine = routingEngine(speakerFake, clock, atEar = false, notes = speakerNotes)
@@ -229,7 +271,7 @@ class RaiseToTalkRoutingTests {
 
         // 3. Connecting a new external device while on speaker clears the speaker route.
         speakerFake.clearEvents()
-        speakerFake.setOutputPorts(listOf(android.media.AudioDeviceInfo.TYPE_BLUETOOTH_SCO))
+        speakerFake.setOutputPorts(listOf(android.media.AudioDeviceInfo.TYPE_WIRED_HEADSET))
         speakerEngine.handleConfigurationChange()
         assertEquals(listOf(Event.Route(atEar = false)), speakerFake.events)
         speakerAudio.stop()

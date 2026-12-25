@@ -26,11 +26,19 @@ import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.sync.withLock
 
 object VoiceAudioRoute {
+    /** Outputs a call follows, keeping its own device for the other direction. */
     val externalOutputPorts = setOf(AudioDeviceInfo.TYPE_WIRED_HEADSET, AudioDeviceInfo.TYPE_WIRED_HEADPHONES,
-        AudioDeviceInfo.TYPE_BLUETOOTH_SCO, AudioDeviceInfo.TYPE_BLUETOOTH_A2DP, AudioDeviceInfo.TYPE_BLE_HEADSET,
-        AudioDeviceInfo.TYPE_BLE_SPEAKER, AudioDeviceInfo.TYPE_USB_DEVICE, AudioDeviceInfo.TYPE_USB_HEADSET,
-        AudioDeviceInfo.TYPE_LINE_ANALOG, AudioDeviceInfo.TYPE_HDMI, AudioDeviceInfo.TYPE_HEARING_AID)
+        AudioDeviceInfo.TYPE_USB_DEVICE, AudioDeviceInfo.TYPE_USB_HEADSET, AudioDeviceInfo.TYPE_LINE_ANALOG,
+        AudioDeviceInfo.TYPE_HDMI, AudioDeviceInfo.TYPE_HEARING_AID)
+    /**
+     * Bluetooth outputs are never selected for a call. A car kit's or headset's microphone hears
+     * its own speaker, which no echo canceller on this phone can remove: the call keeps the
+     * phone's speaker (or the ear's receiver) and its own microphone instead.
+     */
+    val bluetoothOutputPorts = setOf(AudioDeviceInfo.TYPE_BLUETOOTH_SCO, AudioDeviceInfo.TYPE_BLUETOOTH_A2DP,
+        AudioDeviceInfo.TYPE_BLE_HEADSET, AudioDeviceInfo.TYPE_BLE_SPEAKER)
     fun isExternalOutput(port: Int) = port in externalOutputPorts
+    fun isBluetoothOutput(port: Int) = port in bluetoothOutputPorts
     fun hasExternalOutput(outputs: List<Int>) = outputs.any(::isExternalOutput)
     enum class Override { none, speaker }
     fun desiredOverride(atEar: Boolean, hasExternalOutput: Boolean, demo: Boolean = false) =
@@ -63,6 +71,7 @@ class LiveVoiceAudioSession(private val context: Context) : VoiceAudioSessionCon
     private val listeners = mutableMapOf<UUID, Pair<(Int) -> Unit, () -> Unit>>()
     private var request: AudioFocusRequest? = null
     private var savedMode: Int? = null
+    private var savedSpeakerphone: Boolean? = null
     private var registered = false
     private var observedMode: Int? = null
     private val deviceIDs = mutableSetOf<Int>()
@@ -98,11 +107,13 @@ class LiveVoiceAudioSession(private val context: Context) : VoiceAudioSessionCon
         if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) return true
         return dependency(VoiceMicrophonePermission).request()
     }
+    @Suppress("DEPRECATION") // The speakerphone flag is the route the call holds on Android 8–11.
     @Synchronized override fun activate(demo: Boolean) {
         if (savedMode == null) {
             val current = manager.mode
             savedMode = if (current == AudioManager.MODE_NORMAL || current == AudioManager.MODE_IN_COMMUNICATION) current else AudioManager.MODE_NORMAL
         }
+        if (savedSpeakerphone == null) savedSpeakerphone = runCatching { manager.isSpeakerphoneOn }.getOrNull()
         val old = request
         if (old != null) runCatching { manager.abandonAudioFocusRequest(old) }
         val focus = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
@@ -117,8 +128,11 @@ class LiveVoiceAudioSession(private val context: Context) : VoiceAudioSessionCon
             throw VoiceAudioError.engineRejected("Activating call audio", error.message ?: error.javaClass.simpleName)
         }
     }
+    @Suppress("DEPRECATION")
     @Synchronized override fun deactivate() {
         if (Build.VERSION.SDK_INT >= 31) runCatching { manager.clearCommunicationDevice() }
+        val speakerphone = savedSpeakerphone; savedSpeakerphone = null
+        if (speakerphone != null) runCatching { manager.isSpeakerphoneOn = speakerphone }
         val restore = savedMode; savedMode = null
         if (restore != null) {
             observedMode = restore
@@ -130,30 +144,36 @@ class LiveVoiceAudioSession(private val context: Context) : VoiceAudioSessionCon
         val activeRequest = request; request = null
         if (activeRequest != null) runCatching { manager.abandonAudioFocusRequest(activeRequest) }
     }
+    @Suppress("DEPRECATION")
     override fun route(atEar: Boolean, demo: Boolean) {
+        if (demo) { if (Build.VERSION.SDK_INT >= 31) runCatching { manager.clearCommunicationDevice() }; return }
+        val followed = externalOutput()
+        // The speakerphone flag goes first: it is the whole route on Android 8–11, and on 31+ it keeps
+        // a vendor policy that ignores a communication device from holding the call on a car kit.
+        speakerphone(!atEar && !followed)
         if (Build.VERSION.SDK_INT < 31) return // The communication-device API starts at 31.
-        if (demo) { runCatching { manager.clearCommunicationDevice() }; return }
         val available = runCatching { manager.availableCommunicationDevices }.getOrElse { emptyList() }
         val current = runCatching { manager.communicationDevice }.getOrNull()
-        val builtin = available.firstOrNull {
-            it.type == if (atEar) AudioDeviceInfo.TYPE_BUILTIN_EARPIECE else AudioDeviceInfo.TYPE_BUILTIN_SPEAKER
-        }
+        val builtinType = if (atEar) AudioDeviceInfo.TYPE_BUILTIN_EARPIECE else AudioDeviceInfo.TYPE_BUILTIN_SPEAKER
+        val builtin = available.firstOrNull { it.type == builtinType }
         val external = current?.takeIf { cur -> VoiceAudioRoute.isExternalOutput(cur.type) && available.any { it.id == cur.id } }
             ?: available.firstOrNull { VoiceAudioRoute.isExternalOutput(it.type) }
         val desired = external ?: builtin
-        if (desired != null) {
-            if (current?.id != desired.id) {
-                val applied = runCatching { manager.setCommunicationDevice(desired) }.getOrElse { error ->
-                    AppLog.voice.notice("Couldn’t select communication device (${error.javaClass.simpleName})")
-                    false
-                }
-                if (!applied && external != null && builtin != null && current?.id != builtin.id) {
-                    runCatching { manager.setCommunicationDevice(builtin) }
-                }
-            }
-        } else {
-            runCatching { manager.clearCommunicationDevice() }
+        if (desired == null) { runCatching { manager.clearCommunicationDevice() }; return }
+        if (current?.id == desired.id) return
+        val applied = runCatching { manager.setCommunicationDevice(desired) }.getOrElse { error ->
+            AppLog.voice.notice("Couldn’t select communication device (${error.javaClass.simpleName})")
+            false
         }
+        if (!applied && external != null && builtin != null) runCatching { manager.setCommunicationDevice(builtin) }
+    }
+    private fun externalOutput() = runCatching {
+        manager.getDevices(AudioManager.GET_DEVICES_OUTPUTS).any { VoiceAudioRoute.isExternalOutput(it.type) }
+    }.getOrDefault(false)
+    @Suppress("DEPRECATION")
+    private fun speakerphone(speaker: Boolean) {
+        runCatching { if (manager.isBluetoothScoOn) manager.stopBluetoothSco() }
+        runCatching { if (manager.isSpeakerphoneOn != speaker) manager.isSpeakerphoneOn = speaker }
     }
     @Synchronized override fun observe(id: UUID, focus: (Int) -> Unit, route: () -> Unit) {
         listeners[id] = focus to route
@@ -353,20 +373,21 @@ class VoiceAudioEngine(
     }
     @SuppressLint("MissingPermission") // Permission checked before this on every start.
     private fun buildHardware() {
-        val inputSize = AudioRecord.getMinBufferSize(24000, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
+        val inputSize = AudioRecord.getMinBufferSize(PCM.captureSampleRate, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
         val outputSize = AudioTrack.getMinBufferSize(24000, AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_FLOAT)
         if (inputSize <= 0 || outputSize <= 0) throw VoiceAudioError.formatUnavailable
         record = AudioRecord.Builder().setAudioSource(if (demo) MediaRecorder.AudioSource.MIC else MediaRecorder.AudioSource.VOICE_COMMUNICATION)
-            .setAudioFormat(PCM.transportFormat).setBufferSizeInBytes(max(inputSize, PCM.chunkFrames * 4)).build()
+            .setAudioFormat(PCM.captureFormat).setBufferSizeInBytes(max(inputSize, PCM.captureChunkFrames * 4)).build()
         track = AudioTrack.Builder().setAudioAttributes(LiveVoiceAudioSession.attributes(demo)).setAudioFormat(PCM.playbackFormat)
             .setTransferMode(AudioTrack.MODE_STREAM).setPerformanceMode(AudioTrack.PERFORMANCE_MODE_LOW_LATENCY)
             .setBufferSizeInBytes(max(outputSize, 480 * 4)).build()
         if (record?.state != AudioRecord.STATE_INITIALIZED || track?.state != AudioTrack.STATE_INITIALIZED) throw VoiceAudioError.formatUnavailable
         if (!demo) {
             val audioID = record!!.audioSessionId
-            if (AcousticEchoCanceler.isAvailable()) AcousticEchoCanceler.create(audioID)?.let { it.enabled = true; effects.add(it) }
+            val aec = if (AcousticEchoCanceler.isAvailable()) AcousticEchoCanceler.create(audioID)?.also { it.enabled = true; effects.add(it) } else null
             if (NoiseSuppressor.isAvailable()) NoiseSuppressor.create(audioID)?.let { it.enabled = true; effects.add(it) }
             if (AutomaticGainControl.isAvailable()) AutomaticGainControl.create(audioID)?.let { it.enabled = true; effects.add(it) }
+            note(VoiceCallLog.Note.Kind.audio, "Capture: ${PCM.captureSampleRate} Hz · AEC: ${if (aec?.enabled == true) "on" else "unavailable"}")
         } else note(VoiceCallLog.Note.Kind.audio, "Demo Mode: voice plays as media, without echo cancellation")
         if (telemetry) renderedGaps.enable()
     }
@@ -375,11 +396,11 @@ class VoiceAudioEngine(
         if (!interrupted) { input.startRecording(); output.play() }
         captureThread = Thread({
             Process.setThreadPriority(Process.THREAD_PRIORITY_AUDIO)
-            val samples = ShortArray(1200)
+            val samples = ShortArray(PCM.captureChunkFrames)
             try { while (alive) {
                 if (interrupted) { Thread.sleep(10); continue }
                 val n = input.read(samples, 0, samples.size, AudioRecord.READ_BLOCKING)
-                if (n > 0) { if (!interrupted && lab?.input == null) forwarder.receive(samples, n, 24000, 1) }
+                if (n > 0) { if (!interrupted && lab?.input == null) forwarder.receive(samples, n, PCM.captureSampleRate, 1) }
                 else if (alive && !interrupted && n < 0) { hardwareFailed(n); break }
             } } catch (_: Exception) { if (alive && !interrupted) hardwareFailed(AudioRecord.ERROR_DEAD_OBJECT) }
         }, "voice-capture").apply { start() }
