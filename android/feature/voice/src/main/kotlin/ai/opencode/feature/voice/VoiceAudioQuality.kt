@@ -66,11 +66,13 @@ class VoiceAudioQuality(private val clock: Clock = dependency(Clock)) {
         val window = 5.seconds
         private fun ms(duration: Duration) = duration.inWholeNanoseconds / 1e6
         private fun pct(values: List<Double>, p: Double): Int = if (values.isEmpty()) 0 else values.sorted()[((values.size - 1) * p).toInt()].roundToInt()
+        @Suppress("DEPRECATION") // The flag is the route a call holds on Android 8–11 and under a vendor policy.
         fun route(manager: AudioManager = dependency(AppContext).getSystemService(AudioManager::class.java)): String {
             val device = if (Build.VERSION.SDK_INT >= 31) manager.communicationDevice else null
             // Device product names can expose personal names: record only type and rates.
             return listOfNotNull("route in/out: ${device?.type ?: "none"}", "hw ${device?.sampleRates?.joinToString() ?: "unknown"} Hz",
                 "io buffer ${manager.getProperty(AudioManager.PROPERTY_OUTPUT_FRAMES_PER_BUFFER) ?: "unknown"} frames", "mode ${manager.mode}",
+                "speakerphone ${if (manager.isSpeakerphoneOn) "on" else "off"}",
                 if (device?.type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO) "Bluetooth hands-free (narrowband)" else null).joinToString(" · ")
         }
     }

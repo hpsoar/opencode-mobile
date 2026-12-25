@@ -93,7 +93,7 @@ private fun engine(
     externalControl = FakeExternalAudioControl(session), lab = null,
 )
 
-private val bluetoothHFP = listOf(android.media.AudioDeviceInfo.TYPE_BLUETOOTH_SCO)
+private val externalRoute = listOf(android.media.AudioDeviceInfo.TYPE_WIRED_HEADPHONES)
 
 class VoiceAudioEngineGuardTests {
     @Test fun raisedExceptionBecomesAnError() {
@@ -319,10 +319,10 @@ class VoiceAudioStuckStopTests {
 
     @Test fun aNewEngineTakesTheSessionWithoutWaitingAndTheStuckOnesTeardownCantTouchIt() = engineTest {
         val owner = AudioSessionOwner(schedule = { _, _ -> })
-        val old = engine(FakeVoiceAudioSession(bluetoothHFP), owner)
+        val old = engine(FakeVoiceAudioSession(externalRoute), owner)
         old.start()
         // The old call's stop is stuck; the next call starts anyway.
-        val fresh = FakeVoiceAudioSession(bluetoothHFP)
+        val fresh = FakeVoiceAudioSession(externalRoute)
         val new = engine(fresh, owner)
         val session = new.start()
         assertTrue(fresh.events.contains(Event.SetActive(true)))
@@ -610,7 +610,7 @@ class CallAudioTeardownTests {
 class VoiceAudioGenerationTests {
     @Test fun aCallStartEndsTheHoldsBeforeIt() = engineTest {
         val claims = AtomicInteger(0)
-        val fake = FakeVoiceAudioSession(bluetoothHFP)
+        val fake = FakeVoiceAudioSession(externalRoute)
         val engine = engine(fake, AudioSessionOwner(schedule = { _, _ -> }), claimSession = { claims.incrementAndGet() })
         val session = engine.start()
         assertEquals(1, claims.get())
@@ -626,7 +626,7 @@ class VoiceAudioRecoveryTests {
     @Test fun failedReactivationCanResumeAndDeactivate() {
         for (retryOnRouteChange in listOf(false, true)) engineTest {
             val owner = AudioSessionOwner(schedule = { _, _ -> })
-            val fake = FakeVoiceAudioSession(bluetoothHFP)
+            val fake = FakeVoiceAudioSession(externalRoute)
             val engine = engine(fake, owner)
             val call = engine.start()
             engine.handleInterruption(began = true)
@@ -650,7 +650,7 @@ class VoiceAudioRecoveryTests {
     @Test fun configurationChangeAfterFailedReactivationRequiresSuccessfulActivation() {
         for (retrySucceeds in listOf(false, true)) engineTest {
             val owner = AudioSessionOwner(schedule = { _, _ -> })
-            val fake = FakeVoiceAudioSession(bluetoothHFP)
+            val fake = FakeVoiceAudioSession(externalRoute)
             val engine = engine(fake, owner)
             val call = engine.start()
             engine.handleInterruption(began = true)
@@ -678,7 +678,7 @@ class VoiceAudioRecoveryTests {
 
     @Test fun configurationChangeAfterCancellationCannotRestartAnUnheldSession() = engineTest {
         val owner = AudioSessionOwner(schedule = { _, _ -> })
-        val fake = FakeVoiceAudioSession(bluetoothHFP)
+        val fake = FakeVoiceAudioSession(externalRoute)
         val engine = engine(fake, owner)
         val call = engine.start()
         call.cancel()
@@ -826,7 +826,7 @@ class VoiceCaptureGateTests {
 class VoiceAudioFailedStartTests {
     @Test fun anActivationFailureReleasesItsReferenceExactlyOnce() = engineTest {
         val owner = AudioSessionOwner(schedule = { _, _ -> })
-        val fake = FakeVoiceAudioSession(bluetoothHFP)
+        val fake = FakeVoiceAudioSession(externalRoute)
         fake.onActivate = { throw VoiceAudioError.formatUnavailable }
         val engine = engine(fake, owner)
         assertThrowsSuspending<VoiceAudioError> { engine.start() }
@@ -837,7 +837,7 @@ class VoiceAudioFailedStartTests {
     }
 
     @Test fun aStartCancelledAfterActivationDeactivatesTheSession() = engineTest {
-        val fake = FakeVoiceAudioSession(bluetoothHFP)
+        val fake = FakeVoiceAudioSession(externalRoute)
         val engine = engine(fake, AudioSessionOwner(schedule = { _, _ -> }))
         val start = async(Dispatchers.Default, start = CoroutineStart.LAZY) { engine.start() }
         fake.onActivate = { start.cancel() }
@@ -855,7 +855,7 @@ class VoiceAudioFailedStartTests {
      * enabled voice processing, which deadlocked audiomxd and took the app down with it.
      */
     @Test fun aHangUpMidSetupLeavesDeactivationToTheStart() = engineTest {
-        val fake = FakeVoiceAudioSession(bluetoothHFP)
+        val fake = FakeVoiceAudioSession(externalRoute)
         val owner = AudioSessionOwner(schedule = { _, _ -> })
         var atHangUp: List<Event>? = null
         val engine = engine(fake, owner)
@@ -892,7 +892,7 @@ class VoiceAudioFailedStartTests {
     }
 
     @Test fun aStartThatFailsAfterANewerClaimLeavesTheSessionAlone() = engineTest {
-        val fake = FakeVoiceAudioSession(bluetoothHFP)
+        val fake = FakeVoiceAudioSession(externalRoute)
         val owner = AudioSessionOwner(schedule = { _, _ -> })
         val newer = owner.holder {}
         val engine = engine(fake, owner)
@@ -908,10 +908,10 @@ class VoiceAudioFailedStartTests {
     }
 
     @Test fun aCancelledStartScheduledAfterItsReplacementNeverActivates() = engineTest {
-        val fake = FakeVoiceAudioSession(bluetoothHFP)
+        val fake = FakeVoiceAudioSession(externalRoute)
         val owner = AudioSessionOwner(schedule = { _, _ -> })
         val engine = engine(fake, owner)
-        val fresh = FakeVoiceAudioSession(bluetoothHFP)
+        val fresh = FakeVoiceAudioSession(externalRoute)
         val replacement = engine(fresh, owner).start()
         val delayed = async(Dispatchers.Default, start = CoroutineStart.LAZY) { engine.start() }
         delayed.cancel()
@@ -924,7 +924,7 @@ class VoiceAudioFailedStartTests {
     }
 
     @Test fun aStartThatRunsDoesNotDeactivate() = engineTest {
-        val fake = FakeVoiceAudioSession(bluetoothHFP)
+        val fake = FakeVoiceAudioSession(externalRoute)
         val engine = engine(fake, AudioSessionOwner(schedule = { _, _ -> }))
         val session = engine.start()
         assertFalse(fake.events.contains(Event.Deactivated))
