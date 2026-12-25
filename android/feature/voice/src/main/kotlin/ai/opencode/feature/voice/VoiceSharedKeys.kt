@@ -2,6 +2,7 @@ package ai.opencode.feature.voice
 
 import ai.opencode.core.sharing.FileDirectory
 import ai.opencode.core.sharing.SharedKey
+import ai.opencode.core.sharing.shared
 
 /**
  * The voice-typed shared keys, declared here because their value types belong to Voice.
@@ -24,6 +25,9 @@ object VoiceSharedKeys {
 
     /** The voice new calls speak with. A call on an engine that doesn't offer it uses the default instead (`CallVoice.resolved(engine)`). */
     val callVoice = SharedKey.appStorage("voice-call-voice", CallVoice.default)
+
+    /** Settings › Voice › Bluetooth Audio. Off by default: a car kit's microphone hears its own speaker, which loops the call. */
+    val bluetoothCallAudio = SharedKey.appStorage("voice-bluetooth-call-audio", false)
 
     /** Settings › Voice › Call Sounds. */
     val callSoundPack = SharedKey.appStorage("call-sound-pack", VoiceCallSoundPack.default)
@@ -60,4 +64,9 @@ object VoiceSharedKeys {
         "voice-transcripts.json",
         emptyMap(),
     )
+}
+
+/** Whether a call may route to a Bluetooth output (Settings › Voice › Bluetooth Audio). */
+object VoiceBluetoothCallAudio {
+    val isEnabled: Boolean get() = shared(VoiceSharedKeys.bluetoothCallAudio).value
 }

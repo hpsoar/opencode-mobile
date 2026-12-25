@@ -167,7 +167,7 @@ class RaiseToTalkRoutingTests {
             android.media.AudioDeviceInfo.TYPE_USB_HEADSET,
             android.media.AudioDeviceInfo.TYPE_HEARING_AID,
         )
-        assertTrue(externalPorts.all(VoiceAudioRoute::isExternalOutput))
+        assertTrue(externalPorts.all { VoiceAudioRoute.isExternalOutput(it) })
         for (port in externalPorts) {
             val fake = FakeVoiceAudioSession(listOf(port))
             val notes = mutableListOf<String>()
@@ -201,6 +201,9 @@ class RaiseToTalkRoutingTests {
             assertTrue("$port", VoiceAudioRoute.isBluetoothOutput(port))
             assertFalse("$port", VoiceAudioRoute.isExternalOutput(port))
             assertFalse("$port", VoiceAudioRoute.hasExternalOutput(listOf(port)))
+            // Settings › Voice › Bluetooth Audio on: the call follows the connected device again.
+            assertTrue("$port", VoiceAudioRoute.isExternalOutput(port, allowBluetooth = true))
+            assertTrue("$port", VoiceAudioRoute.hasExternalOutput(listOf(port), allowBluetooth = true))
             assertEquals(VoiceAudioRoute.Override.speaker, VoiceAudioRoute.desiredOverride(atEar = false, hasExternalOutput = VoiceAudioRoute.hasExternalOutput(listOf(port))))
             assertEquals(VoiceAudioRoute.Override.none, VoiceAudioRoute.desiredOverride(atEar = true, hasExternalOutput = VoiceAudioRoute.hasExternalOutput(listOf(port))))
 
@@ -227,6 +230,68 @@ class RaiseToTalkRoutingTests {
             synchronized(notes) { assertTrue("$port $notes", notes.any { it.startsWith("Away from the ear: speaker · ") }) }
             clock.advance(VoiceAudioEngine.speakerRampDuration, engine)
             assertEquals(1f, volumes(fake).last())
+            audio.stop()
+        }
+    }
+
+    @Test fun mutingKeepsTheCallOffBluetooth() = routingTest {
+        // A car kit can take the call's route back when the microphone mutes or comes back; every
+        // mute toggle re-applies the call's own route.
+        for (port in listOf(android.media.AudioDeviceInfo.TYPE_BLUETOOTH_SCO, android.media.AudioDeviceInfo.TYPE_BLUETOOTH_A2DP)) {
+            val fake = FakeVoiceAudioSession(listOf(port))
+            val engine = routingEngine(fake, RampClock(), atEar = false)
+            val audio = engine.start()
+            fake.clearEvents()
+            audio.setMuted(true)
+            assertEquals("$port", listOf(Event.Route(atEar = false)), fake.events)
+            fake.clearEvents()
+            audio.setMuted(false)
+            assertEquals("$port", listOf(Event.Route(atEar = false)), fake.events)
+            audio.stop()
+        }
+    }
+
+    @Test fun aBluetoothRouteIsTakenBackAtTheNextQualityWindowOnce() = routingTest {
+        val fake = FakeVoiceAudioSession(listOf(android.media.AudioDeviceInfo.TYPE_BLUETOOTH_SCO))
+        val notes = mutableListOf<String>()
+        val engine = routingEngine(fake, RampClock(), atEar = false, notes = notes)
+        val audio = engine.start()
+        fake.clearEvents()
+        synchronized(notes) { notes.clear() }
+
+        engine.keepCallRoute()
+        assertEquals(listOf(Event.Route(atEar = false)), fake.events)
+        synchronized(notes) {
+            assertEquals(1, notes.size)
+            assertTrue(notes.first(), notes.first().startsWith("⚠︎ Took the call’s route back from Bluetooth · "))
+        }
+
+        // Every window re-applies the route; only the takeover is noted once.
+        fake.clearEvents()
+        engine.keepCallRoute()
+        assertEquals(listOf(Event.Route(atEar = false)), fake.events)
+        synchronized(notes) { assertEquals(1, notes.size) }
+        audio.stop()
+    }
+
+    @Test fun allowedBluetoothIsFollowedAndNeverTakenBack() = routingTest {
+        for (port in listOf(android.media.AudioDeviceInfo.TYPE_BLUETOOTH_SCO, android.media.AudioDeviceInfo.TYPE_BLE_HEADSET)) {
+            val fake = FakeVoiceAudioSession(listOf(port))
+            val notes = mutableListOf<String>()
+            val engine = routingEngine(fake, RampClock(), atEar = false, notes = notes, allowBluetooth = { true })
+            val audio = engine.start()
+            fake.clearEvents()
+            synchronized(notes) { notes.clear() }
+
+            // The route follows the connected device, as a wired headset's does.
+            audio.setAtEar(true)
+            audio.setAtEar(false)
+            assertTrue("$port ${fake.events}", fake.events.isEmpty())
+            synchronized(notes) { assertTrue("$port $notes", notes.isEmpty()) }
+
+            engine.keepCallRoute()
+            assertEquals("$port", listOf(Event.Route(atEar = false)), fake.events)
+            synchronized(notes) { assertTrue("$port $notes", notes.isEmpty()) }
             audio.stop()
         }
     }

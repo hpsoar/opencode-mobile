@@ -245,6 +245,8 @@
     <string name="settings_voice_model_description">Voice Model</string>
     <string name="settings_voice_call_voice">Voice</string>
     <string name="settings_voice_raise_to_talk">Raise to Talk</string>
+    <string name="settings_voice_bluetooth_audio">Bluetooth Audio</string>
+    <string name="settings_voice_bluetooth_audio_hint">Toggle letting calls use a connected car kit or headset; off, calls stay on this phone’s speaker and microphone</string>
     <string name="settings_voice_call_sounds">Call Sounds</string>
     <string name="settings_voice_call_history">Call History</string>
     <string name="settings_voice_edit_key_label">Edit your %1$s API key</string>

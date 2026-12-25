@@ -407,8 +407,9 @@ internal fun routingEngine(
     clock: Clock,
     atEar: Boolean,
     notes: MutableList<String>? = null,
+    allowBluetooth: () -> Boolean = { false },
 ) = VoiceAudioEngine(
     atEar = atEar, demo = false, clock = clock, session = session, owner = AudioSessionOwner(schedule = { _, _ -> }),
     note = { _, text -> notes?.let { synchronized(it) { it += text } } }, externalOwner = true,
-    externalControl = RecordingAudioControl(session), lab = null,
+    externalControl = RecordingAudioControl(session), lab = null, allowBluetooth = allowBluetooth,
 )

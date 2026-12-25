@@ -31,15 +31,19 @@ object VoiceAudioRoute {
         AudioDeviceInfo.TYPE_USB_DEVICE, AudioDeviceInfo.TYPE_USB_HEADSET, AudioDeviceInfo.TYPE_LINE_ANALOG,
         AudioDeviceInfo.TYPE_HDMI, AudioDeviceInfo.TYPE_HEARING_AID)
     /**
-     * Bluetooth outputs are never selected for a call. A car kit's or headset's microphone hears
-     * its own speaker, which no echo canceller on this phone can remove: the call keeps the
-     * phone's speaker (or the ear's receiver) and its own microphone instead.
+     * Bluetooth outputs are never selected for a call unless Settings › Voice › Bluetooth Audio
+     * allows them. A car kit's or headset's microphone hears its own speaker, which no echo
+     * canceller on this phone can remove: the call keeps the phone's speaker (or the ear's
+     * receiver) and its own microphone instead.
      */
     val bluetoothOutputPorts = setOf(AudioDeviceInfo.TYPE_BLUETOOTH_SCO, AudioDeviceInfo.TYPE_BLUETOOTH_A2DP,
         AudioDeviceInfo.TYPE_BLE_HEADSET, AudioDeviceInfo.TYPE_BLE_SPEAKER)
-    fun isExternalOutput(port: Int) = port in externalOutputPorts
+    fun isExternalOutput(port: Int, allowBluetooth: Boolean = false) =
+        port in externalOutputPorts || (allowBluetooth && port in bluetoothOutputPorts)
     fun isBluetoothOutput(port: Int) = port in bluetoothOutputPorts
-    fun hasExternalOutput(outputs: List<Int>) = outputs.any(::isExternalOutput)
+    fun hasExternalOutput(outputs: List<Int>, allowBluetooth: Boolean = false) =
+        outputs.any { isExternalOutput(it, allowBluetooth) }
+    fun hasBluetoothOutput(outputs: List<Int>) = outputs.any(::isBluetoothOutput)
     enum class Override { none, speaker }
     fun desiredOverride(atEar: Boolean, hasExternalOutput: Boolean, demo: Boolean = false) =
         if (demo || hasExternalOutput || atEar) Override.none else Override.speaker
@@ -66,7 +70,10 @@ interface VoiceAudioSessionControlling {
 
 /** One Android focus request for all holders: an older call's last-release closure
  * must release the CURRENT request, not its own obsolete request. */
-class LiveVoiceAudioSession(private val context: Context) : VoiceAudioSessionControlling {
+class LiveVoiceAudioSession(
+    private val context: Context,
+    private val allowBluetooth: () -> Boolean = { VoiceBluetoothCallAudio.isEnabled },
+) : VoiceAudioSessionControlling {
     val manager = context.getSystemService(AudioManager::class.java)
     private val listeners = mutableMapOf<UUID, Pair<(Int) -> Unit, () -> Unit>>()
     private var request: AudioFocusRequest? = null
@@ -147,7 +154,11 @@ class LiveVoiceAudioSession(private val context: Context) : VoiceAudioSessionCon
     @Suppress("DEPRECATION")
     override fun route(atEar: Boolean, demo: Boolean) {
         if (demo) { if (Build.VERSION.SDK_INT >= 31) runCatching { manager.clearCommunicationDevice() }; return }
-        val followed = externalOutput()
+        val bluetooth = allowBluetooth()
+        val followed = externalOutput(bluetooth)
+        // A car kit's hands-free link goes when Bluetooth isn't allowed, so its microphone stops
+        // hearing its own speaker; the speakerphone flag below then decides the route.
+        if (!bluetooth) runCatching { if (manager.isBluetoothScoOn) manager.stopBluetoothSco() }
         // The speakerphone flag goes first: it is the whole route on Android 8–11, and on 31+ it keeps
         // a vendor policy that ignores a communication device from holding the call on a car kit.
         speakerphone(!atEar && !followed)
@@ -156,8 +167,8 @@ class LiveVoiceAudioSession(private val context: Context) : VoiceAudioSessionCon
         val current = runCatching { manager.communicationDevice }.getOrNull()
         val builtinType = if (atEar) AudioDeviceInfo.TYPE_BUILTIN_EARPIECE else AudioDeviceInfo.TYPE_BUILTIN_SPEAKER
         val builtin = available.firstOrNull { it.type == builtinType }
-        val external = current?.takeIf { cur -> VoiceAudioRoute.isExternalOutput(cur.type) && available.any { it.id == cur.id } }
-            ?: available.firstOrNull { VoiceAudioRoute.isExternalOutput(it.type) }
+        val external = current?.takeIf { cur -> VoiceAudioRoute.isExternalOutput(cur.type, bluetooth) && available.any { it.id == cur.id } }
+            ?: available.firstOrNull { VoiceAudioRoute.isExternalOutput(it.type, bluetooth) }
         val desired = external ?: builtin
         if (desired == null) { runCatching { manager.clearCommunicationDevice() }; return }
         if (current?.id == desired.id) return
@@ -167,12 +178,13 @@ class LiveVoiceAudioSession(private val context: Context) : VoiceAudioSessionCon
         }
         if (!applied && external != null && builtin != null) runCatching { manager.setCommunicationDevice(builtin) }
     }
-    private fun externalOutput() = runCatching {
-        manager.getDevices(AudioManager.GET_DEVICES_OUTPUTS).any { VoiceAudioRoute.isExternalOutput(it.type) }
+    private fun externalOutput(allowBluetooth: Boolean = allowBluetooth()) = runCatching {
+        manager.getDevices(AudioManager.GET_DEVICES_OUTPUTS).any {
+            VoiceAudioRoute.isExternalOutput(it.type, allowBluetooth)
+        }
     }.getOrDefault(false)
     @Suppress("DEPRECATION")
     private fun speakerphone(speaker: Boolean) {
-        runCatching { if (manager.isBluetoothScoOn) manager.stopBluetoothSco() }
         runCatching { if (manager.isSpeakerphoneOn != speaker) manager.isSpeakerphoneOn = speaker }
     }
     @Synchronized override fun observe(id: UUID, focus: (Int) -> Unit, route: () -> Unit) {
@@ -241,6 +253,7 @@ class VoiceAudioEngine(
     externalOwner: Boolean = false,
     externalControl: VoiceExternalAudioControl? = null,
     private val lab: VoiceAudioLabHooks? = dependency(VoiceAudioLabHooks) ?: VoiceLabDemo.audioHooks,
+    private val allowBluetooth: () -> Boolean = { VoiceBluetoothCallAudio.isEnabled },
 ) {
     @Volatile var externalOwner = externalOwner; private set
     @Volatile private var externalControl = externalControl
@@ -297,6 +310,7 @@ class VoiceAudioEngine(
     @Volatile private var loopSamples: FloatArray? = null
     private var cueCommands: Channel<CueCommand>? = null
     private var cueTask: Job? = null
+    private var routeTakenBack = false
 
     private sealed interface CueCommand {
         class Play(val raw: FloatArray) : CueCommand
@@ -470,11 +484,12 @@ class VoiceAudioEngine(
         else scope.launch { handleInterruption(true) }
     }
     private fun startQualityReports() {
-        note(VoiceCallLog.Note.Kind.audio, (if (atEar && !demo && !VoiceAudioRoute.hasExternalOutput(session.outputPorts)) "At the ear: earpiece · " else "") + session.routeDescription)
+        note(VoiceCallLog.Note.Kind.audio, (if (atEar && !demo && !VoiceAudioRoute.hasExternalOutput(session.outputPorts, allowBluetooth())) "At the ear: earpiece · " else "") + session.routeDescription)
         quality.setPreroll(scheduler.preroll / PCM.sampleRate * 1000)
         qualityTask = scope.launch {
             while (isActive) {
                 clock.sleep(VoiceAudioQuality.window); reportQuality()
+                if (!externalOwner) keepCallRoute()
                 levels.takeEchoWindow()?.let { note(VoiceCallLog.Note.Kind.audio, it) }
                 callAudio?.takeLeakWindow()?.let { note(VoiceCallLog.Note.Kind.audio, it) }
             }
@@ -633,11 +648,34 @@ class VoiceAudioEngine(
         playbackEpoch++; queue.clear(); queueEnd = 0; scheduler.stop(); playback.reset(); quality.assistantFlushed()
         playedFrames = 0; writtenFrames = 0
     }
-    suspend fun setMuted(muted: Boolean) { levels.isMuted = muted; externalControl?.setMuted(muted) }
+    suspend fun setMuted(muted: Boolean) = withContext(Dispatchers.IO) {
+        levels.isMuted = muted; externalControl?.setMuted(muted)
+        // A car kit can take the call's route back when the microphone mutes or comes back.
+        keepCallRoute()
+    }
+    /**
+     * The call's route is the call's: a car kit that takes it back over Bluetooth during a mute
+     * toggle or a later audio change doesn't keep it. Re-applying is a no-op when it still holds.
+     */
+    internal suspend fun keepCallRoute() = control.withLock {
+        if (!running || demo || interrupted || interruptionInProgress || activationCancelled) return@withLock
+        val onBluetooth = !allowBluetooth() && VoiceAudioRoute.hasBluetoothOutput(session.outputPorts)
+        if (onBluetooth && !routeTakenBack) {
+            note(VoiceCallLog.Note.Kind.audio, "⚠︎ Took the call’s route back from Bluetooth · ${session.routeDescription}")
+        }
+        routeTakenBack = onBluetooth
+        try {
+            holder.withActive { session.route(atEar, demo) }
+        } catch (_: CancellationException) {
+            // The call released the session; nothing to keep.
+        } catch (error: Exception) {
+            AppLog.voice.error("Couldn’t keep the call route (${error.javaClass.simpleName})")
+        }
+    }
     suspend fun setAtEar(value: Boolean) = withContext(Dispatchers.IO) { control.withLock {
         if (value == atEar) return@withLock
         atEar = value
-        if (!running || demo || VoiceAudioRoute.hasExternalOutput(session.outputPorts)) return@withLock
+        if (!running || demo || VoiceAudioRoute.hasExternalOutput(session.outputPorts, allowBluetooth())) return@withLock
         if (atEar) cancelSpeakerRamp() else beginSpeakerRamp()
         try {
             holder.withActive { session.route(atEar, demo) }
@@ -687,7 +725,7 @@ class VoiceAudioEngine(
         if (!running || interruptionInProgress || activationCancelled) return@withLock
         // A reactivation that failed when the interruption ended retries on the next change.
         if (interrupted) { recoverFromInterruption(); return@withLock }
-        val external = VoiceAudioRoute.hasExternalOutput(session.outputPorts)
+        val external = VoiceAudioRoute.hasExternalOutput(session.outputPorts, allowBluetooth())
         if (!demo && !atEar && !external) beginSpeakerRamp() else cancelSpeakerRamp()
         try {
             holder.withActive { session.route(atEar, demo) }

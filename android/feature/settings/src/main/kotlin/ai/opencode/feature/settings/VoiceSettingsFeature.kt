@@ -70,6 +70,7 @@ class VoiceSettingsFeature : Reducer<VoiceSettingsFeature.State, VoiceSettingsFe
         val voiceEngine: VoiceEngine get() = shared(VoiceSharedKeys.voiceEngine).value
         val callVoice: CallVoice get() = shared(VoiceSharedKeys.callVoice).value
         val raiseToTalk: Boolean get() = shared(SharedKeys.raiseToTalk).value
+        val bluetoothCallAudio: Boolean get() = shared(VoiceSharedKeys.bluetoothCallAudio).value
         val openAIAPIKey: String? get() = shared(SharedKeys.openAIAPIKey).value
         val xaiAPIKey: String? get() = shared(SharedKeys.xaiAPIKey).value
         val realtimeGatewayURL: String get() = shared(SharedKeys.realtimeGatewayURL).value
@@ -138,6 +139,7 @@ class VoiceSettingsFeature : Reducer<VoiceSettingsFeature.State, VoiceSettingsFe
         data class VoicePreviewFailed(val voice: CallVoice) : Action
         data object VoicePickerDisappeared : Action
         data class RaiseToTalkChanged(val on: Boolean) : Action
+        data class BluetoothCallAudioChanged(val on: Boolean) : Action
         data class CallSoundPackSelected(val pack: VoiceCallSoundPack) : Action
         data object ProviderPageAppeared : Action
         data class VoiceModelsLoaded(val serverID: String, val asked: Int, val answer: ServerVoiceModelsAnswer) : Action
@@ -248,6 +250,10 @@ class VoiceSettingsFeature : Reducer<VoiceSettingsFeature.State, VoiceSettingsFe
         Action.VoicePickerDisappeared -> stopPreview(state.copy(previewError = null))
         is Action.RaiseToTalkChanged -> {
             if (state.raiseToTalk != action.on) shared(SharedKeys.raiseToTalk).set(action.on)
+            Reduced(state)
+        }
+        is Action.BluetoothCallAudioChanged -> {
+            if (state.bluetoothCallAudio != action.on) shared(VoiceSharedKeys.bluetoothCallAudio).set(action.on)
             Reduced(state)
         }
         is Action.CallSoundPackSelected -> {

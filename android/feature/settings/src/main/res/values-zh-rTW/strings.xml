@@ -235,6 +235,8 @@
     <string name="settings_voice_model_description">語音模型</string>
     <string name="settings_voice_call_voice">音色</string>
     <string name="settings_voice_raise_to_talk">舉起通話</string>
+    <string name="settings_voice_bluetooth_audio">藍牙音訊</string>
+    <string name="settings_voice_bluetooth_audio_hint">開啟或關閉：允許通話使用已連線的車機或耳機；關閉時通話使用本機的揚聲器與麥克風</string>
     <string name="settings_voice_call_sounds">通話音效</string>
     <string name="settings_voice_call_history">通話紀錄</string>
     <string name="settings_voice_edit_key_label">編輯你的 %1$s API 金鑰</string>

@@ -107,6 +107,7 @@ internal fun rememberVoiceSharedRevision(): Any {
         remember { shared(VoiceSharedKeys.voiceDelegatorChoice).flow }.collectAsState().value,
         remember { shared(VoiceSharedKeys.voiceModelsByServer).flow }.collectAsState().value,
         remember { shared(VoiceSharedKeys.callSoundPack).flow }.collectAsState().value,
+        remember { shared(VoiceSharedKeys.bluetoothCallAudio).flow }.collectAsState().value,
         remember { shared(ServerSharedKeys.cachedHomeSnapshots).flow }.collectAsState().value,
     )
     return values
@@ -147,6 +148,7 @@ fun VoiceSettingsView(store: SettingsStore) {
     val callSetupHeader = stringResource(R.string.settings_voice_call_setup_header)
     val callsHeader = stringResource(R.string.settings_voice_calls_header)
     val raiseToTalkHint = stringResource(R.string.settings_voice_raise_to_talk_hint)
+    val bluetoothAudioHint = stringResource(R.string.settings_voice_bluetooth_audio_hint)
 
     SettingsPageScaffold(title = stringResource(R.string.settings_voice_title), store = store) {
         item(key = "scope") {
@@ -254,6 +256,20 @@ fun VoiceSettingsView(store: SettingsStore) {
                 SettingsDivider()
             }
             if (state.voiceModeEnabled) {
+                SettingsToggleRow(
+                    stringResource(R.string.settings_voice_bluetooth_audio),
+                    checked = state.bluetoothCallAudio,
+                    onCheckedChange = { voice.send(VoiceSettingsFeature.Action.BluetoothCallAudioChanged(it)) },
+                    // TalkBack's click label (“Double tap to …”).
+                    modifier = Modifier.semantics {
+                        onClick(label = bluetoothAudioHint) {
+                            val on = !state.bluetoothCallAudio
+                            voice.send(VoiceSettingsFeature.Action.BluetoothCallAudioChanged(on))
+                            true
+                        }
+                    },
+                )
+                SettingsDivider()
                 SettingsMenuRow(
                     title = stringResource(R.string.settings_voice_call_sounds),
                     value = state.callSoundPack.title,
