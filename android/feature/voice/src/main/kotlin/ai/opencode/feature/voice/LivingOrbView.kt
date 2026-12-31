@@ -5,13 +5,13 @@
 package ai.opencode.feature.voice
 
 import ai.opencode.core.motion.rememberReduceMotion
-import ai.opencode.core.tuning.AnimationTimeScale
 import android.annotation.SuppressLint
 import android.graphics.Bitmap
 import android.graphics.BitmapShader
 import android.graphics.ColorSpace
 import android.graphics.RuntimeShader
 import android.graphics.Shader
+import android.os.Build
 import android.util.Half
 import androidx.compose.foundation.Canvas
 import androidx.compose.runtime.Composable
@@ -112,7 +112,11 @@ fun LivingOrbView(config: LivingOrbConfig, modifier: Modifier = Modifier, isHidd
     LaunchedEffect(Unit) { WispOrbTunables.register() }
     val reduceMotion = rememberReduceMotion()
     val lifecycle by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
-    val renderer = remember { WispOrbRenderer.make() } ?: return
+    val renderer = remember { if (Build.VERSION.SDK_INT >= 33) WispOrbRenderer.make() else null }
+    if (renderer == null) {
+        SoftwareLivingOrbView(config, modifier, isHidden, bloom)
+        return
+    }
     val density = LocalDensity.current.density
     var size by remember { mutableStateOf(IntSize.Zero) }
     var frame by remember { mutableIntStateOf(0) }
@@ -164,87 +168,46 @@ fun LivingOrbView(config: LivingOrbConfig, modifier: Modifier = Modifier, isHidd
  */
 class WispOrbRenderer private constructor() {
     private val shader = RuntimeShader(WispOrbShaders.wispOrbFragment)
-    private val sim = WispOrbSim()
+    private val stepper = WispOrbStepper()
     private var columns = 0
-    /** Each cell's fast and slow phosphor for both voices, kept between frames. */
-    private var phosphor = FloatArray(0)
-    /** [WispOrbCells.floatsPerCell] floats per LED, written by the kernel and uploaded for the raster. */
-    private var cells = FloatArray(0)
-    /** The newest steps of both voices' wave history (`WISP_TRACE`). */
-    private val traces = FloatArray(traceCount * 4)
     private var bitmap: Bitmap? = null
     private var pixels: ByteBuffer? = null
-    private var tool: String? = null
-    private var last: Double? = null
 
-    // Hot loop: the meter resolved once.
-    private val levels = VoiceAudioLevels.shared
-
-    var config = LivingOrbConfig(mood = FloatingCallMood.live, isMuted = false, isSpeaking = false)
-    var tuning = WispOrbTuning()
-    var isStill = false
+    var config: LivingOrbConfig
+        get() = stepper.config
+        set(value) { stepper.config = value }
+    var tuning: WispOrbTuning
+        get() = stepper.tuning
+        set(value) { stepper.tuning = value }
+    var isStill: Boolean
+        get() = stepper.isStill
+        set(value) { stepper.isStill = value }
 
     /** The shader brush once a frame has been drawn into it. */
     var brush: ShaderBrush? = null
         private set
 
     fun resetClock() {
-        last = null
+        stepper.resetClock()
     }
 
-    /** New buffers, every LED dark, only when the lattice changes. */
+    /** New texture, every LED dark, only when the lattice changes. */
     private fun prepare(next: Int) {
         if (next == columns && bitmap != null) return
-        val count = max(1, next * next)
-        phosphor = FloatArray(count * 4)
-        cells = FloatArray(count * WispOrbCells.floatsPerCell)
         val texture = createBitmap(max(1, 2 * next), max(1, next), Bitmap.Config.RGBA_F16, hasAlpha = true, colorSpace = ColorSpace.get(ColorSpace.Named.EXTENDED_SRGB))
         bitmap = texture
         pixels = ByteBuffer.allocateDirect(max(1, 2 * next) * max(1, next) * 8).order(ByteOrder.nativeOrder())
         val input = BitmapShader(texture, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP).apply { filterMode = BitmapShader.FILTER_MODE_NEAREST }
         shader.setInputBuffer("cells", input)
         columns = next
-        brush = null
     }
 
     /** Steps (or stills) the orb for the frame at [nowSeconds] and uploads it. */
     fun render(nowSeconds: Double, pixelWidth: Int, pixelHeight: Int, scale: Float): Boolean {
-        if (pixelWidth < 1 || pixelHeight < 1 || scale <= 0f) return false
-        val tuning = tuning.clamped()
-        prepare(tuning.columns)
-        val dt = AnimationTimeScale.shared.scaledDelta(max(0.0, min(0.05, nowSeconds - (last ?: nowSeconds))))
-        last = if (isStill) null else nowSeconds
-
-        val (user, agent) = voice(nowSeconds)
-        if (config.tool != tool) {
-            tool = config.tool
-            sim.setWorkingTool(tool)
-        }
-        sim.setMuted(config.isMuted)
-        sim.step(dt.toFloat(), user, agent, config.wispState(user), isStill, tuning)
-        val uniforms = sim.frame(tuning, placement(pixelWidth, pixelHeight, scale, tuning))
-        config.bloom?.let { bloom ->
-            val clip = uniforms[WispOrbUniforms.clipShape]
-            if (bloom.visible != null) {
-                val edge = bloom.edge(feather = 8.0)
-                uniforms[WispOrbUniforms.clipRect] = floatArrayOf(
-                    edge.shape.left * scale, edge.shape.top * scale, edge.shape.right * scale, edge.shape.bottom * scale,
-                )
-                clip[0] = edge.corner * scale
-                clip[1] = edge.feather * scale
-            }
-            clip[2] = min(bloom.bottom, 1e6f) * scale
-            clip[3] = max(0.5f, bloom.fade) * scale
-            uniforms[WispOrbUniforms.clipShape] = clip
-        }
-        for (i in 0 until traceCount) {
-            traces[i * 4] = sim.userTrace.newestAmplitude(i)
-            traces[i * 4 + 1] = sim.userTrace.newestHarmonic(i)
-            traces[i * 4 + 2] = sim.agentTrace.newestAmplitude(i)
-            traces[i * 4 + 3] = sim.agentTrace.newestHarmonic(i)
-        }
-        WispOrbCells.evaluate(uniforms.data, phosphor, traces, cells)
+        if (!stepper.step(nowSeconds, pixelWidth, pixelHeight, scale)) return false
+        prepare(stepper.columns)
         upload()
+        val uniforms = stepper.uniforms
         for ((name, slot) in WispOrbShaders.rasterSlots) {
             val o = slot * 4
             shader.setFloatUniform(name, uniforms.data[o], uniforms.data[o + 1], uniforms.data[o + 2], uniforms.data[o + 3])
@@ -253,44 +216,13 @@ class WispOrbRenderer private constructor() {
         return true
     }
 
-    /**
-     * The disc's centre and scale in the drawable. A bloom's circle is the lens (the glass around it
-     * clips the shadow); otherwise the lens and its shadow bleed fill the view, as Wisp's window does.
-     */
-    private fun placement(width: Int, height: Int, scale: Float, tuning: WispOrbTuning): WispOrbPlacement {
-        config.bloom?.let { bloom ->
-            return WispOrbPlacement(bloom.center.x * scale, bloom.center.y * scale, max(bloom.radius * scale / (0.5f * tuning.diameter), 0.1f))
-        }
-        val box = tuning.diameter + 2 * WispOrb.bleed
-        return WispOrbPlacement(width / 2f, height / 2f, max(min(width, height) / box, 0.1f))
-    }
-
-    private fun voice(time: Double): Pair<Float, Float> {
-        val scene = config.scene
-        var levels: Pair<Float, Float> = if (scene != null) {
-            val virtual = AnimationTimeScale.shared.now(time)
-            val you = LivingOrbVoiceSignal.sample(virtual, seed = 0.4).level.toFloat()
-            val agent = LivingOrbVoiceSignal.sample(virtual, seed = 1.9).level.toFloat()
-            when (scene) {
-                FloatingCallScene.listening -> you to 0f
-                FloatingCallScene.agentSpeaking -> 0f to agent
-                FloatingCallScene.bothSpeaking -> you to agent
-                FloatingCallScene.idle, FloatingCallScene.thinking, FloatingCallScene.needsInput -> 0f to 0f
-            }
-        } else {
-            val live = levels.snapshot()
-            live.user to live.assistant
-        }
-        if (config.isMuted) levels = 0f to levels.second
-        return levels
-    }
-
     // The texture holds raw half-float bits (`Half.toHalf` → `putShort`), read by the shader as data:
     // pixel 2i is (dot radius, dot alpha, halo alpha, 1), pixel 2i + 1 the colour.
     @SuppressLint("HalfFloat")
     private fun upload() {
         val buffer = pixels ?: return
         val texture = bitmap ?: return
+        val cells = stepper.cells
         buffer.clear()
         val one = Half.toHalf(1f)
         for (n in 0 until columns * columns) {
@@ -310,7 +242,7 @@ class WispOrbRenderer private constructor() {
 
     companion object {
         /** `WISP_TRACE`. */
-        const val traceCount = 64
+        const val traceCount = WispOrbStepper.traceCount
 
         fun make(): WispOrbRenderer? = runCatching { WispOrbRenderer() }.getOrNull()
     }

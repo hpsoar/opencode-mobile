@@ -91,6 +91,21 @@ class WispOrbTests {
         assertTrue(b[WispOrbUniforms.phosphor][0] == 0f && b[WispOrbUniforms.phosphor][1] == 0f)
     }
 
+    @Test fun softwareFallbackUsesFewerDotsAndStillLightsTheOrb() {
+        val renderer = WispOrbSoftwareRenderer()
+        renderer.config = config(FloatingCallMood.live, scene = FloatingCallScene.listening)
+        renderer.tuning = WispOrbTuning().software()
+        for (i in 0 until 120) {
+            assertTrue(renderer.render(1.0 + i / 120.0, 240, 240, 3f))
+        }
+        assertEquals(28, renderer.columns)
+        val cells = renderer.cells
+        val count = renderer.columns * renderer.columns
+        assertEquals(count * WispOrbCells.floatsPerCell, cells.size)
+        assertTrue(cells.all { it.isFinite() })
+        assertTrue((0 until count).any { cells[it * WispOrbCells.floatsPerCell + 2] > 0.03f })
+    }
+
     /** One frame through the cell kernel: cells inside the lens light, the corners stay dark, and nothing is NaN. */
     @Test fun theCellKernelLightsTheLens() {
         val sim = WispOrbSim()
